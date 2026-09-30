@@ -4180,6 +4180,18 @@ static struct thread_data *init_thread_data( void *ptr )
     return data;
 }
 
+/* Whether a 32-bit application gets the whole 4GB address space under WoW64. WINE_LARGE_ADDRESS_AWARE=1
+ * grants it to applications not marked large address aware, as Proton does by default: Wine's graphics
+ * layers keep more of their memory inside the process than Windows drivers do, so games that fit in 2GB
+ * on Windows can run out of it. */
+static BOOL is_large_address_aware(void)
+{
+    const char *env;
+
+    if (main_image_info.ImageCharacteristics & IMAGE_FILE_LARGE_ADDRESS_AWARE) return TRUE;
+    return (env = getenv( "WINE_LARGE_ADDRESS_AWARE" )) && atoi( env );
+}
+
 /* enable use of a large address space when allowed by the application */
 static void set_large_address_space(void)
 {
@@ -4197,7 +4209,7 @@ static void set_large_address_space(void)
 
     if (is_win64)
     {
-        if (main_image_info.ImageCharacteristics & IMAGE_FILE_LARGE_ADDRESS_AWARE)
+        if (is_large_address_aware())
         {
             user_space_wow_limit = limit_4g - 1;
             /* block a bit of top memory: some apps break if the entire high 2G is available */
