@@ -56,7 +56,8 @@ bool use_gcmouse = true;  /* from compatdb, see setup_options */
 bool ime_fallback_position_set = false;
 int ime_fallback_x, ime_fallback_y;
 int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
-bool retina_enabled = false;
+/* Games get the display's pixels, as on Windows; RetinaMode=n in the registry gives points. */
+bool retina_enabled = true;
 bool enable_app_nap = false;
 
 pthread_key_t macdrv_thread_data_key = 0;
