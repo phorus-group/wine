@@ -84,6 +84,8 @@ static struct list *file_get_kernel_obj_list( struct object *obj );
 static void file_destroy( struct object *obj );
 
 static enum server_fd_type file_get_fd_type( struct fd *fd );
+static void file_get_file_info( struct fd *fd, obj_handle_t handle, unsigned int info_class );
+static void file_set_file_info( struct fd *fd, struct async *async, unsigned int info_class );
 
 static const struct object_ops file_ops =
 {
@@ -104,8 +106,8 @@ static const struct object_ops file_ops =
 static const struct fd_ops file_fd_ops =
 {
     .get_fd_type   = file_get_fd_type,
-    .get_file_info = default_fd_get_file_info,
-    .set_file_info = default_fd_set_file_info,
+    .get_file_info = file_get_file_info,
+    .set_file_info = file_set_file_info,
     .ioctl         = default_fd_ioctl,
     .queue_async   = default_fd_queue_async,
 };
@@ -266,6 +268,59 @@ static enum server_fd_type file_get_fd_type( struct fd *fd )
     if (S_ISREG(file->mode) || S_ISBLK(file->mode)) return FD_TYPE_FILE;
     if (S_ISDIR(file->mode)) return FD_TYPE_DIR;
     return FD_TYPE_CHAR;
+}
+
+/* A Unix pipe or socket is an anonymous pipe to Windows programs (GetFileType says so): a byte
+ * stream whose operations block, the mode CreatePipe gives. */
+static int is_unix_pipe( struct file *file )
+{
+    return S_ISFIFO( file->mode ) || S_ISSOCK( file->mode );
+}
+
+static void file_get_file_info( struct fd *fd, obj_handle_t handle, unsigned int info_class )
+{
+    struct file *file = get_fd_user( fd );
+    FILE_PIPE_INFORMATION info;
+
+    if (info_class != FilePipeInformation || !is_unix_pipe( file ))
+    {
+        default_fd_get_file_info( fd, handle, info_class );
+        return;
+    }
+    if (!(get_handle_access( current->process, handle ) & FILE_READ_ATTRIBUTES))
+    {
+        set_error( STATUS_ACCESS_DENIED );
+        return;
+    }
+    if (get_reply_max_size() < sizeof(info))
+    {
+        set_error( STATUS_INFO_LENGTH_MISMATCH );
+        return;
+    }
+    info.ReadMode       = FILE_PIPE_BYTE_STREAM_MODE;
+    info.CompletionMode = FILE_PIPE_QUEUE_OPERATION;
+    set_reply_data( &info, sizeof(info) );
+}
+
+/* A Unix pipe or socket takes the mode it has, byte mode and blocking; set_file_info has checked
+ * the access FilePipeInformation needs. */
+static void file_set_file_info( struct fd *fd, struct async *async, unsigned int info_class )
+{
+    struct file *file = get_fd_user( fd );
+    const FILE_PIPE_INFORMATION *info = get_req_data();
+
+    if (info_class != FilePipeInformation || !is_unix_pipe( file ))
+    {
+        default_fd_set_file_info( fd, async, info_class );
+        return;
+    }
+    if (get_req_data_size() < sizeof(*info)) set_error( STATUS_INFO_LENGTH_MISMATCH );
+    /* a byte stream has no messages to read */
+    else if (((info->CompletionMode | info->ReadMode) & ~1) || info->ReadMode)
+        set_error( STATUS_INVALID_PARAMETER );
+    /* Its reads and writes are made on the Unix descriptor, which blocks; they cannot be made to
+     * return at once yet. */
+    else if (info->CompletionMode) set_error( STATUS_NOT_SUPPORTED );
 }
 
 static struct fd *file_get_fd( struct object *obj )

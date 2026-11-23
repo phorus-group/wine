@@ -4718,6 +4718,9 @@ NTSTATUS WINAPI NtQueryInformationFile( HANDLE handle, IO_STATUS_BLOCK *io,
         return server_get_file_info( handle, io, ptr, len, class );
     if (len < info_sizes[class])
         return io->Status = STATUS_INFO_LENGTH_MISMATCH;
+    /* The server answers for named pipes, and for the Unix pipes and sockets that are anonymous pipes. */
+    if (class == FilePipeInformation)
+        return server_get_file_info( handle, io, ptr, len, class );
 
     if ((status = server_get_unix_fd( handle, 0, &fd, &needs_close, NULL, &options )))
     {
