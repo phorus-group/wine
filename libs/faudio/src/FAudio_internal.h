@@ -802,7 +802,7 @@ DECODE_FUNC(WMAERROR)
 
 void decode_wma(FAudioVoice *voice, struct queued_buffer *buffer, float *dst, uint32_t sample_count);
 #ifdef HAVE_WMADEC
-uint32_t FAudio_WMADEC_init(FAudioSourceVoice *pSourceVoice, uint32_t type);
+uint32_t FAudio_WMADEC_init(FAudioSourceVoice *pSourceVoice, uint32_t type, const FAudioWaveFormatEx *pSourceFormat);
 void FAudio_WMADEC_free(FAudioSourceVoice *voice);
 void FAudio_WMADEC_end_buffer(FAudioSourceVoice *voice);
 #endif /* HAVE_WMADEC */

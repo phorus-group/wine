@@ -572,7 +572,7 @@ uint32_t FAudio_CreateSourceVoice(
 
 			fmtex->Format.nAvgBytesPerSec = fixup_wma_bitrate(audio, &fmtex->Format);
 
-			if ((hr = FAudio_WMADEC_init(*ppSourceVoice, fmtex->SubFormat.Data1)))
+			if ((hr = FAudio_WMADEC_init(*ppSourceVoice, fmtex->SubFormat.Data1, pSourceFormat)))
 			{
 				audio->pFree(*ppSourceVoice);
 				return hr;
@@ -592,7 +592,7 @@ uint32_t FAudio_CreateSourceVoice(
 #ifdef HAVE_WMADEC
 		uint32_t hr;
 
-		if ((hr = FAudio_WMADEC_init(*ppSourceVoice, FAUDIO_FORMAT_XMAUDIO2)))
+		if ((hr = FAudio_WMADEC_init(*ppSourceVoice, FAUDIO_FORMAT_XMAUDIO2, pSourceFormat)))
 		{
 			audio->pFree(*ppSourceVoice);
 			return hr;
