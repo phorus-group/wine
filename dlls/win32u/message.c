@@ -2221,8 +2221,9 @@ static LRESULT handle_internal_message( HWND hwnd, UINT msg, WPARAM wparam, LPAR
     }
     case WM_WINE_CLIPCURSOR:
         /* non-hardware message, posted on display mode change to trigger fullscreen
-           clipping or to the desktop window to forcefully release the cursor grabs */
-        if (wparam & SET_CURSOR_FSCLIP) return clip_fullscreen_window( hwnd, FALSE );
+           clipping or to the desktop window to forcefully release the cursor grabs;
+           lparam is set on a display mode change */
+        if (wparam & SET_CURSOR_FSCLIP) return clip_fullscreen_window( hwnd, FALSE, lparam );
         return process_wine_clipcursor( hwnd, wparam, lparam );
     case WM_WINE_SETCURSOR:
         FIXME( "Unexpected non-hardware WM_WINE_SETCURSOR message\n" );
@@ -3955,7 +3956,7 @@ NTSTATUS server_send_hardware_message( HWND hwnd, UINT flags, const INPUT *input
     info.params   = NULL;
 
     if (input->type == INPUT_MOUSE && (input->mi.dwFlags & (MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_RIGHTDOWN)))
-        clip_fullscreen_window( hwnd, FALSE );
+        clip_fullscreen_window( hwnd, FALSE, FALSE );
 
     SERVER_START_REQ( send_hardware_message )
     {
