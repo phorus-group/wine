@@ -2,6 +2,7 @@
  * Emulator initialisation code
  *
  * Copyright 2000 Alexandre Julliard
+ * Changed 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -280,6 +281,9 @@ static void exec_with_4k_pages( char *argv[] )
     }
     else if (mmap( probe, 0x4000, PROT_NONE, MAP_FIXED | MAP_PRIVATE | MAP_ANON, -1, 0 ) != probe)
     {
+#ifdef WINE_HIGH_USER_SHARED_DATA
+        return;
+#endif
         call = "mmap in the low reserved area";
         err = errno;
     }
