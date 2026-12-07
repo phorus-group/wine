@@ -177,6 +177,31 @@ NSImage* TanninFramedIcon(NSImage* icon)
     return framed;
 }
 
+static NSString* TanninDisplayName;
+
+static void TanninApplyDisplayName(void)
+{
+    typedef CFTypeRef (*get_asn_fn)(void);
+    typedef OSStatus (*set_item_fn)(int, CFTypeRef, CFStringRef, CFStringRef, CFDictionaryRef*);
+    static get_asn_fn get_asn;
+    static set_item_fn set_item;
+    static CFStringRef* display_name_key;
+    static dispatch_once_t once;
+    CFTypeRef asn;
+
+    if (![TanninDisplayName length]) return;
+    dispatch_once(&once, ^{
+        CFBundleRef bundle = CFBundleGetBundleWithIdentifier(CFSTR("com.apple.LaunchServices"));
+        if (!bundle) return;
+        get_asn = (get_asn_fn)CFBundleGetFunctionPointerForName(bundle, CFSTR("_LSGetCurrentApplicationASN"));
+        set_item = (set_item_fn)CFBundleGetFunctionPointerForName(bundle, CFSTR("_LSSetApplicationInformationItem"));
+        display_name_key = (CFStringRef*)CFBundleGetDataPointerForName(bundle, CFSTR("_kLSDisplayNameKey"));
+    });
+    if (!get_asn || !set_item || !display_name_key || !*display_name_key) return;
+    if (!(asn = get_asn())) return;
+    set_item(-2, asn, *display_name_key, (CFStringRef)TanninDisplayName, NULL);
+}
+
 @interface WineApplicationController ()
 
 @property (readwrite, copy, nonatomic) NSEvent* lastFlagsChanged;
@@ -395,6 +420,7 @@ NSImage* TanninFramedIcon(NSImage* icon)
             [NSApp setWindowsMenu:submenu];
 
             [NSApp setApplicationIconImage:TanninFramedIcon(self.applicationIcon)];
+            TanninApplyDisplayName();
         }
     }
 
@@ -3095,6 +3121,21 @@ void macdrv_set_application_icon(CFArrayRef images)
 
     OnMainThreadAsync(^{
         [[WineApplicationController sharedController] setApplicationIconFromCGImageArray:imageArray];
+    });
+}
+
+/***********************************************************************
+ *              macdrv_set_application_name
+ */
+void macdrv_set_application_name(CFStringRef name)
+{
+    NSString* copy = [[(NSString*)name copy] autorelease];
+
+    OnMainThreadAsync(^{
+        [TanninDisplayName release];
+        TanninDisplayName = [copy retain];
+        if ([NSApp activationPolicy] == NSApplicationActivationPolicyRegular)
+            TanninApplyDisplayName();
     });
 }
 

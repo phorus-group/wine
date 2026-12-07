@@ -836,6 +836,18 @@ void activate_on_following_focus(void)
 static void set_app_icon(void)
 {
     CFArrayRef images = create_app_icon_images();
+
+    if (app_display_name[0])
+    {
+        CFStringRef name = CFStringCreateWithCharacters(NULL, (const UniChar *)app_display_name,
+                                                        wcslen(app_display_name));
+        if (name)
+        {
+            macdrv_set_application_name(name);
+            CFRelease(name);
+        }
+    }
+
     if (images)
     {
         macdrv_set_application_icon(images);

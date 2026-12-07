@@ -41,6 +41,7 @@ struct init_params
     struct localized_string *strings;
     UINT64 app_icon_callback;
     UINT64 app_quit_request_callback;
+    WCHAR app_name[128];
 };
 
 /* macdrv_quit_result params */

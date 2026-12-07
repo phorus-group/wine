@@ -62,6 +62,7 @@ bool enable_app_nap = false;
 
 pthread_key_t macdrv_thread_data_key = 0;
 UINT64 app_icon_callback = 0;
+WCHAR app_display_name[128];
 UINT64 app_quit_request_callback = 0;
 
 CFDictionaryRef localized_strings;
@@ -453,6 +454,8 @@ static NTSTATUS macdrv_init(void *arg)
 
     app_icon_callback = params->app_icon_callback;
     app_quit_request_callback = params->app_quit_request_callback;
+    memcpy(app_display_name, params->app_name, sizeof(app_display_name));
+    app_display_name[ARRAY_SIZE(app_display_name) - 1] = 0;
 
     status = SessionGetInfo(callerSecuritySession, NULL, &attributes);
     if (status != noErr || !(attributes & sessionHasGraphicAccess))
@@ -648,12 +651,14 @@ static NTSTATUS wow64_init(void *arg)
         ULONG strings;
         UINT64 app_icon_callback;
         UINT64 app_quit_request_callback;
+        WCHAR app_name[128];
     } *params32 = arg;
     struct init_params params;
 
     params.strings = UlongToPtr(params32->strings);
     params.app_icon_callback = params32->app_icon_callback;
     params.app_quit_request_callback = params32->app_quit_request_callback;
+    memcpy(params.app_name, params32->app_name, sizeof(params.app_name));
     return macdrv_init(&params);
 }
 
