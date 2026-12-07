@@ -2,6 +2,7 @@
  * MACDRV Cocoa application class
  *
  * Copyright 2011, 2012, 2013 Ken Thomases for CodeWeavers Inc.
+ * Copyright 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -108,6 +109,75 @@ static NSString* WineLocalizedString(unsigned int stringID)
 
 @end
 
+
+
+static NSColor* TanninColor(unsigned int hex)
+{
+    return [NSColor colorWithSRGBRed:((hex >> 16) & 0xFF) / 255.0
+                               green:((hex >> 8) & 0xFF) / 255.0
+                                blue:(hex & 0xFF) / 255.0
+                               alpha:1];
+}
+
+static NSBezierPath* TanninDropPath(NSRect r)
+{
+    NSBezierPath* path = [NSBezierPath bezierPath];
+    CGFloat w = r.size.width, h = r.size.height, radius = w / 2;
+    NSPoint top = NSMakePoint(NSMidX(r), NSMaxY(r));
+    NSPoint center = NSMakePoint(NSMidX(r), NSMinY(r) + radius);
+    [path moveToPoint:top];
+    [path curveToPoint:NSMakePoint(NSMaxX(r), center.y)
+         controlPoint1:NSMakePoint(NSMidX(r) + w * 0.12, NSMaxY(r) - h * 0.22)
+         controlPoint2:NSMakePoint(NSMaxX(r), center.y + h * 0.18)];
+    [path appendBezierPathWithArcWithCenter:center radius:radius startAngle:0 endAngle:180 clockwise:YES];
+    [path curveToPoint:top
+         controlPoint1:NSMakePoint(NSMinX(r), center.y + h * 0.18)
+         controlPoint2:NSMakePoint(NSMidX(r) - w * 0.12, NSMaxY(r) - h * 0.22)];
+    [path closePath];
+    return path;
+}
+
+NSImage* TanninFramedIcon(NSImage* icon)
+{
+    const char* setting = getenv("TANNIN_ICON_FRAME");
+    if (!setting || strcmp(setting, "1"))
+        return icon;
+    if (!icon)
+        icon = [NSImage imageNamed:NSImageNameApplicationIcon];
+    if (!icon)
+        return nil;
+
+    const CGFloat size = 1024;
+    NSImage* framed = [[[NSImage alloc] initWithSize:NSMakeSize(size, size)] autorelease];
+    [framed lockFocus];
+    [[NSGraphicsContext currentContext] setImageInterpolation:NSImageInterpolationHigh];
+
+    NSRect outer = NSMakeRect(size * 0.098, size * 0.098, size * 0.804, size * 0.804);
+    NSBezierPath* ring = [NSBezierPath bezierPathWithRoundedRect:outer xRadius:size * 0.18 yRadius:size * 0.18];
+    NSGradient* wine = [[[NSGradient alloc] initWithStartingColor:TanninColor(0x9A3B49) endingColor:TanninColor(0x4A1620)] autorelease];
+    [wine drawInBezierPath:ring angle:-90];
+
+    NSRect inner = NSInsetRect(outer, size * 0.045, size * 0.045);
+    NSBezierPath* well = [NSBezierPath bezierPathWithRoundedRect:inner xRadius:size * 0.14 yRadius:size * 0.14];
+    [TanninColor(0x1E1A1B) setFill];
+    [well fill];
+
+    [NSGraphicsContext saveGraphicsState];
+    [well addClip];
+    [icon drawInRect:NSInsetRect(inner, size * 0.04, size * 0.04) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+    [NSGraphicsContext restoreGraphicsState];
+
+    NSRect badge = NSMakeRect(NSMaxX(outer) - size * 0.235, NSMinY(outer) - size * 0.035, size * 0.27, size * 0.27);
+    NSBezierPath* disc = [NSBezierPath bezierPathWithOvalInRect:badge];
+    [wine drawInBezierPath:disc angle:-90];
+    NSRect drop = NSMakeRect(NSMidX(badge) - badge.size.width * 0.22, NSMidY(badge) - badge.size.height * 0.3,
+                             badge.size.width * 0.44, badge.size.height * 0.58);
+    NSGradient* skin = [[[NSGradient alloc] initWithStartingColor:TanninColor(0xF7E3D4) endingColor:TanninColor(0xE9B9A3)] autorelease];
+    [skin drawInBezierPath:TanninDropPath(drop) angle:-90];
+
+    [framed unlockFocus];
+    return framed;
+}
 
 @interface WineApplicationController ()
 
@@ -418,7 +488,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
             // CrossOver Hack 10912: Mac Edit menu
             [self changeEditMenuKeyEquivalentsForWindow:[NSApp keyWindow]];
 
-            [NSApp setApplicationIconImage:self.applicationIcon];
+            [NSApp setApplicationIconImage:TanninFramedIcon(self.applicationIcon)];
         }
     }
 
