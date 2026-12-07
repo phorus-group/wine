@@ -44,6 +44,7 @@ struct init_params
     UINT64 regcreateopenkeyexa_callback;
     UINT64 regqueryvalueexa_callback;
     UINT64 regsetvalueexa_callback;
+    WCHAR app_name[128];
 };
 
 /* macdrv_quit_result params */

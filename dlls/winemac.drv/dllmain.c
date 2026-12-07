@@ -26,6 +26,8 @@
 #include "macdrv_res.h"
 #include "shellapi.h"
 #include "winreg.h"
+#include "winver.h"
+#include "winternl.h"
 #include "unixlib.h"
 #include "wine/debug.h"
 
@@ -451,6 +453,95 @@ static NTSTATUS WINAPI macdrv_regsetvalueexa(void *arg, ULONG size)
 }
 
 
+static BOOL copy_version_string(const void *block, const WCHAR *lang, const WCHAR *field,
+                                WCHAR *name, size_t size)
+{
+    WCHAR path[64];
+    WCHAR *value;
+    UINT len;
+
+    swprintf(path, ARRAY_SIZE(path), L"\\StringFileInfo\\%s\\%s", lang, field);
+    if (!VerQueryValueW(block, path, (void **)&value, &len) || !len) return FALSE;
+    while (*value == ' ') value++;
+    if (!*value) return FALSE;
+    lstrcpynW(name, value, size);
+    return TRUE;
+}
+
+static BOOL get_version_name(const void *block, WCHAR *name, size_t size)
+{
+    static const WCHAR *fields[] = { L"FileDescription", L"ProductName" };
+    WORD *translation;
+    UINT len;
+    WCHAR lang[16];
+    int i;
+
+    for (i = 0; i < ARRAY_SIZE(fields); i++)
+    {
+        if (VerQueryValueW(block, L"\\VarFileInfo\\Translation", (void **)&translation, &len) && len >= 4)
+        {
+            swprintf(lang, ARRAY_SIZE(lang), L"%04x%04x", translation[0], translation[1]);
+            if (copy_version_string(block, lang, fields[i], name, size)) return TRUE;
+        }
+        if (copy_version_string(block, L"040904b0", fields[i], name, size)) return TRUE;
+        if (copy_version_string(block, L"040904e4", fields[i], name, size)) return TRUE;
+    }
+    return FALSE;
+}
+
+static BOOL get_parent_name(WCHAR *name, size_t size)
+{
+    PROCESS_BASIC_INFORMATION info;
+    WCHAR path[MAX_PATH];
+    DWORD path_len = ARRAY_SIZE(path), block_size;
+    HANDLE parent;
+    void *block;
+    BOOL ret = FALSE;
+
+    if (NtQueryInformationProcess(GetCurrentProcess(), ProcessBasicInformation, &info, sizeof(info), NULL))
+        return FALSE;
+    if (!(parent = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)info.InheritedFromUniqueProcessId)))
+        return FALSE;
+    if (QueryFullProcessImageNameW(parent, 0, path, &path_len) &&
+        (block_size = GetFileVersionInfoSizeW(path, NULL)) &&
+        (block = HeapAlloc(GetProcessHeap(), 0, block_size)))
+    {
+        if (GetFileVersionInfoW(path, 0, block_size, block))
+            ret = get_version_name(block, name, size);
+        HeapFree(GetProcessHeap(), 0, block);
+    }
+    CloseHandle(parent);
+    return ret;
+}
+
+static void get_app_name(WCHAR *name, size_t size)
+{
+    const WCHAR *image = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
+    const WCHAR *p;
+    WCHAR parent[128];
+    size_t parent_len;
+    HRSRC res;
+    HGLOBAL data;
+    const void *block;
+
+    name[0] = 0;
+    if ((res = FindResourceW(NULL, MAKEINTRESOURCEW(VS_VERSION_INFO), (LPCWSTR)RT_VERSION)) &&
+        (data = LoadResource(NULL, res)) && (block = LockResource(data)) &&
+        get_version_name(block, name, size))
+    {
+        if (get_parent_name(parent, ARRAY_SIZE(parent)) && (parent_len = wcslen(parent)) &&
+            !wcsncmp(name, parent, parent_len) && name[parent_len] == ' ')
+            lstrcpynW(name, parent, size);
+        return;
+    }
+    if (!image) return;
+
+    if ((p = wcsrchr(image, '\\'))) image = p + 1;
+    if ((p = wcsrchr(image, '/'))) image = p + 1;
+    lstrcpynW(name, image, size);
+    if ((p = wcsrchr(name, '.')) && p != name && !wcsicmp(p, L".exe")) name[p - name] = 0;
+}
+
 static BOOL process_attach(void)
 {
     struct init_params params;
@@ -484,6 +575,7 @@ static BOOL process_attach(void)
     params.regcreateopenkeyexa_callback = (UINT_PTR)macdrv_regcreateopenkeyexa;
     params.regsetvalueexa_callback = (UINT_PTR)macdrv_regsetvalueexa;
     params.regqueryvalueexa_callback = (UINT_PTR)macdrv_regqueryvalueexa;
+    get_app_name(params.app_name, ARRAY_SIZE(params.app_name));
 
     if (MACDRV_CALL(init, &params)) return FALSE;
 

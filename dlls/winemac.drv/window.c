@@ -845,6 +845,17 @@ static void set_app_icon(void)
     CFURLRef icon_url = NULL;
     const char *icon_path, *owner;
 
+    if (app_display_name[0])
+    {
+        CFStringRef name = CFStringCreateWithCharacters(NULL, (const UniChar *)app_display_name,
+                                                        wcslen(app_display_name));
+        if (name)
+        {
+            macdrv_set_application_name(name);
+            CFRelease(name);
+        }
+    }
+
     /* A host that composes its own icon for the application names it here, and
      * it is preferred over the exe's resource. */
     owner = getenv("WINE_APP_IDENTITY_EXE");

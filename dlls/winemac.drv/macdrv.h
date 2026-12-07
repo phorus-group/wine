@@ -83,6 +83,7 @@ extern bool allow_set_gamma;
 extern bool allow_software_rendering;
 
 extern UINT64 app_icon_callback;
+extern WCHAR app_display_name[128];
 extern UINT64 app_quit_request_callback;
 extern UINT64 regcreateopenkeyexa_callback;
 extern UINT64 regqueryvalueexa_callback;

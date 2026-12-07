@@ -58,6 +58,7 @@ bool enable_app_nap = false;
 
 pthread_key_t macdrv_thread_data_key = 0;
 UINT64 app_icon_callback = 0;
+WCHAR app_display_name[128];
 UINT64 app_quit_request_callback = 0;
 UINT64 regcreateopenkeyexa_callback = 0;
 UINT64 regqueryvalueexa_callback = 0;
@@ -440,6 +441,8 @@ static NTSTATUS macdrv_init(void *arg)
     regcreateopenkeyexa_callback = params->regcreateopenkeyexa_callback;
     regqueryvalueexa_callback = params->regqueryvalueexa_callback;
     regsetvalueexa_callback = params->regsetvalueexa_callback;
+    memcpy(app_display_name, params->app_name, sizeof(app_display_name));
+    app_display_name[ARRAY_SIZE(app_display_name) - 1] = 0;
 
     status = SessionGetInfo(callerSecuritySession, NULL, &attributes);
     if (status != noErr || !(attributes & sessionHasGraphicAccess))
@@ -653,6 +656,7 @@ static NTSTATUS wow64_init(void *arg)
         UINT64 regcreateopenkeyexa_callback;
         UINT64 regqueryvalueexa_callback;
         UINT64 regsetvalueexa_callback;
+        WCHAR app_name[128];
     } *params32 = arg;
     struct init_params params;
 
@@ -662,6 +666,7 @@ static NTSTATUS wow64_init(void *arg)
     params.regcreateopenkeyexa_callback = params32->regcreateopenkeyexa_callback;
     params.regqueryvalueexa_callback = params32->regqueryvalueexa_callback;
     params.regsetvalueexa_callback = params32->regsetvalueexa_callback;
+    memcpy(params.app_name, params32->app_name, sizeof(params.app_name));
     return macdrv_init(&params);
 }
 
