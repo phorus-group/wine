@@ -5,6 +5,7 @@
  * Copyright 1993 David Metcalfe
  * Copyright 1995, 1996 Alex Korobka
  * Copyright 2011, 2012, 2013 Ken Thomases for CodeWeavers Inc.
+ * Copyright 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
