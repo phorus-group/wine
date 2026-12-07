@@ -2,6 +2,7 @@
  * Unix interface for loader functions
  *
  * Copyright (C) 2020 Alexandre Julliard
+ * Changed 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -704,7 +705,9 @@ static void preloader_exec( char **argv )
     posix_spawnattr_t attr;
     posix_spawnattr_init( &attr );
     posix_spawnattr_setflags( &attr, POSIX_SPAWN_SETEXEC );
+#ifndef WINE_HIGH_USER_SHARED_DATA
     posix_spawnattr_set_4k_page_size_np( &attr );
+#endif
     posix_spawn( NULL, argv[1], NULL, &attr, argv + 1, *_NSGetEnviron() );
     posix_spawnattr_destroy( &attr );
 #endif
