@@ -1,5 +1,6 @@
 /*
  * Copyright 2022 Jacek Caban for CodeWeavers
+ * Copyright 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
