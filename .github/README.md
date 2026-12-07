@@ -10,6 +10,7 @@ Fork of upstream Wine with the CodeWeavers changes, for the engine of
 ## Table of contents
 
 - [What this fork is](#what-this-fork-is)
+- [What the fork changes](#what-the-fork-changes)
 - [Branches](#branches)
 - [Building](#building)
 - [Sending a change upstream](#sending-a-change-upstream)
@@ -26,6 +27,22 @@ is Wine's tree. phorus group's files are this folder and `AGENTS.md`.
 
 The `dlls/lsteamclient` folder of `wine1123` is left out, because its `LICENSE` is Valve's
 Steamworks SDK licence.
+
+## What the fork changes
+
+Everything outside this list is upstream Wine. Each change is a commit with its author and date in
+`git log upstream..main`.
+
+| Change | Source | Why the tannin engine needs it |
+|---|---|---|
+| The Mac changes of CrossOver | CodeWeavers' public source archive, branch `codeweavers/<version>` | The base that the winecx commits below are made on |
+| Merges of Wine releases into the CrossOver tree, msync fixes in `ntdll` and `server`, D3DMetal surface fixes in `winemac.drv`, a Dock name and icon per executable, and `FlsGetValue2` in `kernelbase` for Unity games | Branch `wine1123` of `dappermint/winecx` | A newer Wine than the CrossOver archive, and games that need these fixes |
+| The engine runs from any folder as one bundle, and `compatdb.so` can set the DLL path, the load order, the DPI awareness and the large address awareness of each process | Mach9, branch `arm64-patched` of `athei/wine`, adapted to this tree | The per-game settings of `compatdb` in the tannin monorepo |
+| When `TANNIN_ICON_FRAME` is `1`, the Dock icon of a Windows program gets a frame in the colours of the tannin icon | phorus group | The icon frame setting of the tannin app, to tell a Windows program from a Mac app in the Dock and the app switcher |
+| The Dock entry has the name of the Windows program | phorus group | The Dock and the app switcher show the program's name |
+
+The `arm64` branch has the same fork files on Mach9's arm64 Wine, and two phorus group commits
+that start Wine on 16K pages when `KUSER_SHARED_DATA` is above 4GB.
 
 ## Branches
 
