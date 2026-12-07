@@ -1,0 +1,39 @@
+name: "Default Workflow"
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    types: [opened, edited, synchronize]
+  push:
+    branches:
+      - main
+
+jobs:
+  default-workflow:
+    uses: phorus-group/workflows/.github/workflows/mac.c.make.yml@main
+    with:
+      runs-on: macos-26-intel
+      brew-packages: bison pkg-config mingw-w64 molten-vk gnutls freetype sdl2
+      configure-options: --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --without-x --without-wayland BISON=/usr/local/opt/bison/bin/bison
+      test-dirs: dlls/ntdll/tests dlls/kernel32/tests
+      disable-publish: true
+      slack-failure-channel: ${{ vars.SLACK_FAILURE_CHANNEL }}
+    secrets:
+      slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  ci-assistant:
+    needs: [default-workflow]
+    if: ${{ failure() }}
+    uses: phorus-group/workflows/.github/workflows/ci-assistant.yml@main
+    with:
+      slack-failure-channel: ${{ vars.SLACK_FAILURE_CHANNEL }}
+      slack-thread-ts: ${{ needs.default-workflow.outputs.slack-failure-thread-ts }}
+      admin-users: ${{ vars.CI_ASSISTANT_ADMIN_USERS }}
+      banned-users: ${{ vars.CI_ASSISTANT_BANNED_USERS }}
+      github-app-id: "3210197"
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+      github-app-private-key: ${{ secrets.CI_ASSISTANT_PRIVATE_KEY }}
