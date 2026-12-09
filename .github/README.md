@@ -42,6 +42,7 @@ Everything outside this list is upstream Wine. Each change is a commit with its 
 | The Dock entry has the name of the Windows program, its `FileDescription`, or the file name when that is empty, as Windows names a taskbar button | Phorus Group | The Dock and the app switcher show the name Windows shows |
 | Processes started through the same loader link share one Dock entry | Phorus Group | Steam shows one Dock entry for steam.exe and its web helper, and macOS quits a process that gives its entry up later |
 | Swapchain views of child windows are stacked in the Win32 order of the windows and hidden with them | Phorus Group | Steam renders its frame and its store into two child windows, and stacking by the last present put the frame over the store |
+| With `WINE_LOGICAL_MODE_SCALE` set, a process sees the current display mode divided by that scale, first in the mode list, and a change to that size keeps the real mode | Phorus Group | A game with MetalFX upscaling in Tannin starts below the screen's pixel count while windows keep Retina pixels, and DXMT upscales it to the screen |
 
 The `arm64` branch has the same fork files on Mach9's arm64 Wine, and two Phorus Group commits
 that start Wine on 16K pages when `KUSER_SHARED_DATA` is above 4GB.
