@@ -1268,8 +1268,22 @@ static void macdrv_client_surface_update(struct client_surface *client)
 
     if (!(data = get_win_data(toplevel))) return;
     macdrv_set_view_frame(surface->cocoa_view, cgrect_from_rect(client->monitor_rect));
-    macdrv_set_view_superview(surface->cocoa_view, toplevel == hwnd ? NULL : data->client_view, data->cocoa_window, NULL, NULL);
+    if (toplevel == hwnd)
+    {
+        macdrv_set_view_superview(surface->cocoa_view, NULL, data->cocoa_window, NULL, NULL);
+        release_win_data(data);
+        return;
+    }
+    if (surface->placed_superview == data->client_view && surface->placed_window == data->cocoa_window)
+    {
+        release_win_data(data);
+        return;
+    }
+    macdrv_set_view_superview(surface->cocoa_view, data->client_view, data->cocoa_window, NULL, NULL);
+    surface->placed_superview = data->client_view;
+    surface->placed_window = data->cocoa_window;
     release_win_data(data);
+    macdrv_resync_local_views(toplevel);
 }
 
 static void macdrv_client_surface_present(struct client_surface *client, HDC hdc)
@@ -1285,6 +1299,12 @@ static void macdrv_client_surface_present(struct client_surface *client, HDC hdc
         if (data->client_view) macdrv_set_view_hidden(data->client_view, TRUE);
         macdrv_set_view_hidden(surface->cocoa_view, FALSE);
         data->client_view = surface->cocoa_view;
+        if (!data->cocoa_window)
+        {
+            release_win_data(data);
+            macdrv_resync_local_views(NtUserGetAncestor(surface->client.hwnd, GA_ROOT));
+            return;
+        }
     }
     release_win_data(data);
 }
@@ -1362,6 +1382,69 @@ void macdrv_resync_remote_layers(HWND toplevel)
                 macdrv_window_set_ca_layer_host_state(data->cocoa_window, data->remote_layers[i].ctx, 1, 0.0);
     }
     release_win_data(data);
+}
+
+struct local_views
+{
+    WineContentView **views;
+    int *hidden;
+    unsigned int count, size;
+};
+
+static void collect_local_views(struct local_views *list, HWND hwnd)
+{
+    struct macdrv_win_data *data;
+    HWND child;
+    int hidden;
+
+    for (child = NtUserGetWindowRelative(hwnd, GW_CHILD); child;
+         child = NtUserGetWindowRelative(child, GW_HWNDNEXT))
+    {
+        collect_local_views(list, child);
+
+        hidden = !NtUserIsWindowVisible(child);
+        if (!(data = get_win_data(child))) continue;
+        if (data->client_view && !data->cocoa_window)
+        {
+            if (list->count == list->size)
+            {
+                unsigned int size = list->size ? list->size * 2 : 16;
+                WineContentView **views = realloc(list->views, size * sizeof(*views));
+                int *flags = views ? realloc(list->hidden, size * sizeof(*flags)) : NULL;
+
+                if (views) list->views = views;
+                if (!flags)
+                {
+                    release_win_data(data);
+                    continue;
+                }
+                list->hidden = flags;
+                list->size = size;
+            }
+            CFRetain(data->client_view);
+            list->views[list->count] = data->client_view;
+            list->hidden[list->count] = hidden;
+            list->count++;
+        }
+        release_win_data(data);
+    }
+}
+
+void macdrv_resync_local_views(HWND toplevel)
+{
+    struct local_views list = {0};
+    struct macdrv_win_data *data;
+
+    if (!(data = get_win_data(toplevel))) return;
+    release_win_data(data);
+
+    collect_local_views(&list, toplevel);
+    if (list.count) macdrv_restack_views(list.views, list.hidden, list.count);
+    else
+    {
+        free(list.views);
+        free(list.hidden);
+    }
 }
 
 bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_surface *surface)
@@ -1877,6 +1960,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
     /* a child window this driver otherwise ignores may be the render target of
      * another process's hosted layer; show/hide and z changes land here */
     macdrv_resync_remote_layers(NtUserGetAncestor(hwnd, GA_ROOT));
+    macdrv_resync_local_views(NtUserGetAncestor(hwnd, GA_ROOT));
 
     BOOL fullscreen = swp_flags & WINE_SWP_FULLSCREEN;
     struct macdrv_thread_data *thread_data;

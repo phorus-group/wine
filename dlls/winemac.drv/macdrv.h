@@ -263,6 +263,8 @@ struct macdrv_client_surface
     WineContentView        *cocoa_view;
     WineMetalSwapChain_id   metal_swapchain;
     HWND                    remote_toplevel;   /* set when the metal swapchain is hosted by another process */
+    WineContentView        *placed_superview;
+    macdrv_window           placed_window;
 };
 
 struct remote_layer_entry
@@ -272,6 +274,7 @@ struct remote_layer_entry
 };
 
 extern void macdrv_resync_remote_layers(HWND toplevel);
+extern void macdrv_resync_local_views(HWND toplevel);
 
 extern struct macdrv_client_surface *impl_from_client_surface(struct client_surface *client);
 extern bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_surface *surface);

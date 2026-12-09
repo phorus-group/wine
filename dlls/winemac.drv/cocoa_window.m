@@ -2,6 +2,7 @@
  * MACDRV Cocoa window code
  *
  * Copyright 2011, 2012, 2013 Ken Thomases for CodeWeavers Inc.
+ * Copyright 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -3622,6 +3623,45 @@ void macdrv_set_view_superview(WineContentView *view, WineContentView *parent, W
         }
     });
 }
+}
+
+void macdrv_restack_views(WineContentView **views, const int *hidden, unsigned int count)
+{
+    OnMainThreadAsync(^{
+        unsigned int i, j;
+
+        for (i = count; i-- > 0;)
+        {
+            WineContentView *view = views[i];
+            NSView *superview = [view superview];
+            BOOL changed = NO;
+
+            for (j = i + 1; superview && j < count; j++)
+            {
+                WineContentView *behind = views[j];
+                NSArray *subviews;
+
+                if ([behind superview] != superview) continue;
+                subviews = [superview subviews];
+                if ([subviews indexOfObjectIdenticalTo:view] < [subviews indexOfObjectIdenticalTo:behind])
+                {
+                    [superview addSubview:view positioned:NSWindowAbove relativeTo:behind];
+                    changed = YES;
+                }
+                break;
+            }
+
+            if ([view isHidden] != !!hidden[i])
+            {
+                [view setHidden:hidden[i] ? YES : NO];
+                changed = YES;
+            }
+            if (changed) [(WineWindow*)[view window] updateForGLSubviews];
+            [view release];
+        }
+        free(views);
+        free((int *)hidden);
+    });
 }
 
 /***********************************************************************
