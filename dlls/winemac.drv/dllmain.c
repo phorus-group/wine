@@ -471,7 +471,7 @@ static BOOL copy_version_string(const void *block, const WCHAR *lang, const WCHA
 
 static BOOL get_version_name(const void *block, WCHAR *name, size_t size)
 {
-    static const WCHAR *fields[] = { L"FileDescription", L"ProductName" };
+    static const WCHAR *fields[] = { L"FileDescription" };
     WORD *translation;
     UINT len;
     WCHAR lang[16];

@@ -894,7 +894,7 @@ static char *utf16_name( const WCHAR *str, const BYTE *end )
 
 static char *get_version_name( const char *unix_path )
 {
-    static const char *fields[] = { "FileDescription", "ProductName" };
+    static const char *fields[] = { "FileDescription" };
     IMAGE_DOS_HEADER dos;
     IMAGE_FILE_HEADER fh;
     IMAGE_SECTION_HEADER sec;
