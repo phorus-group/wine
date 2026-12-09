@@ -4592,11 +4592,13 @@ static LONG apply_display_settings( struct source *target, const DEVMODEW *devmo
 
 static double logical_mode_scale(void)
 {
-    static double scale = -1;
+    static int enabled = -1;
     const char *env;
 
-    if (scale < 0) scale = (env = getenv( "WINE_LOGICAL_MODE_SCALE" )) ? atof( env ) : 0;
-    return scale > 1 ? scale : 0;
+    if (enabled < 0) enabled = (env = getenv( "WINE_LOGICAL_MODE" )) && !strcmp( env, "1" );
+    if (!enabled || system_dpi <= USER_DEFAULT_SCREEN_DPI) return 0;
+    if (NTUSER_DPI_CONTEXT_GET_AWARENESS( get_thread_dpi_awareness_context() ) != DPI_AWARENESS_UNAWARE) return 0;
+    return (double)system_dpi / USER_DEFAULT_SCREEN_DPI;
 }
 
 static BOOL source_get_logical_settings( const struct source *source, DEVMODEW *mode )
