@@ -2,6 +2,7 @@
  * Ntdll Unix private interface
  *
  * Copyright (C) 2020 Alexandre Julliard
+ * Copyright 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -248,6 +249,9 @@ extern char *get_alternate_wineloader( WORD machine );
 extern int get_compat_large_address_aware(void);
 extern int get_compat_force_nx(void);
 extern NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info, const char *image_path );
+#ifdef __APPLE__
+extern const char *app_link_unix_image;
+#endif
 extern NTSTATUS load_builtin( struct pe_mapping_info *pe_mapping, USHORT machine,
                               SECTION_IMAGE_INFORMATION *info, void **module, SIZE_T *size,
                               ULONG_PTR limit_low, ULONG_PTR limit_high, off_t offset );

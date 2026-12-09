@@ -3,6 +3,7 @@
  *
  * Copyright 1996-1998 Marcus Meissner
  * Copyright 2018, 2020 Alexandre Julliard
+ * Copyright 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -840,7 +841,8 @@ static BOOL is_unix_console_handle( HANDLE handle )
  *           spawn_process
  */
 static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int socketfd,
-                               int unixdir, char *winedebug, const struct pe_image_info *pe_info )
+                               int unixdir, char *winedebug, const struct pe_image_info *pe_info,
+                               const char *unix_name )
 {
     NTSTATUS status = STATUS_SUCCESS;
     int stdin_fd = -1, stdout_fd = -1;
@@ -933,6 +935,9 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int so
                 }
             }
 
+#ifdef __APPLE__
+            app_link_unix_image = unix_name;
+#endif
             exec_wineloader( argv, socketfd, pe_info, image_path_name_a );
             _exit(1);
         }
@@ -1377,7 +1382,7 @@ NTSTATUS WINAPI NtCreateUserProcess( HANDLE *process_handle_ptr, HANDLE *thread_
 
     /* create the child process */
 
-    if ((status = spawn_process( params, socketfd[0], unixdir, winedebug, &pe_info ))) goto done;
+    if ((status = spawn_process( params, socketfd[0], unixdir, winedebug, &pe_info, unix_name ))) goto done;
 
     close( socketfd[0] );
     socketfd[0] = -1;

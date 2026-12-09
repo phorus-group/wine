@@ -2,6 +2,7 @@
  * Unix interface for loader functions
  *
  * Copyright (C) 2020 Alexandre Julliard
+ * Copyright 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -790,6 +791,185 @@ static int image_is(const char *image_path, const char *exe_name)
     return ascii_equal_nocase(base, exe_name);
 }
 
+/* The Dock labels a process with the file name of its executable and reads it
+ * when the process checks in, so the link has to carry the program's own name
+ * before exec.  It comes from the version resource like the Mac driver's menu
+ * name, and a helper whose name starts with its parent's takes the parent's.
+ */
+const char *app_link_unix_image = NULL;
+
+static BOOL pe_read( int fd, off_t off, void *buf, size_t size )
+{
+    return pread( fd, buf, size, off ) == (ssize_t)size;
+}
+
+static const BYTE *res_find_entry( const BYTE *res, DWORD res_size, DWORD dir, WORD id, BOOL first )
+{
+    const IMAGE_RESOURCE_DIRECTORY *d;
+    const IMAGE_RESOURCE_DIRECTORY_ENTRY *e;
+    unsigned int i, count;
+
+    if (dir + sizeof(*d) > res_size) return NULL;
+    d = (const IMAGE_RESOURCE_DIRECTORY *)(res + dir);
+    count = d->NumberOfNamedEntries + d->NumberOfIdEntries;
+    e = (const IMAGE_RESOURCE_DIRECTORY_ENTRY *)(d + 1);
+    if (dir + sizeof(*d) + count * sizeof(*e) > res_size) return NULL;
+    for (i = 0; i < count; i++)
+    {
+        if (!first && (e[i].NameIsString || e[i].Id != id)) continue;
+        return res + e[i].OffsetToDirectory;
+    }
+    return NULL;
+}
+
+static BOOL ver_block( const BYTE *p, const BYTE *end, const WCHAR **key, const BYTE **value,
+                       WORD *value_len, const BYTE **children, const BYTE **next )
+{
+    WORD len, i;
+
+    if (p + 6 > end) return FALSE;
+    len = *(const WORD *)p;
+    if (len < 6 || p + len > end) return FALSE;
+    *value_len = ((const WORD *)p)[1];
+    *key = (const WCHAR *)(p + 6);
+    for (i = 0; (const BYTE *)(*key + i) + 2 <= p + len && (*key)[i]; i++);
+    *value = (const BYTE *)(((UINT_PTR)(*key + i + 1) + 3) & ~(UINT_PTR)3);
+    *children = (const BYTE *)(((UINT_PTR)(*value + *value_len * (((const WORD *)p)[2] ? 2 : 1)) + 3) & ~(UINT_PTR)3);
+    *next = (const BYTE *)(((UINT_PTR)(p + len) + 3) & ~(UINT_PTR)3);
+    if (*children > p + len) *children = p + len;
+    return TRUE;
+}
+
+static BOOL key_is( const WCHAR *key, const char *str )
+{
+    while (*str && *key == (unsigned char)*str) { key++; str++; }
+    return !*str && !*key;
+}
+
+static const WCHAR *ver_find_string( const BYTE *ver, const BYTE *ver_end, const char *field )
+{
+    const WCHAR *key;
+    const BYTE *value, *children, *next, *sfi, *sfi_end, *table, *table_end, *str, *str_next;
+    WORD value_len;
+
+    if (!ver_block( ver, ver_end, &key, &value, &value_len, &children, &next )) return NULL;
+    for (sfi = children; ver_block( sfi, next, &key, &value, &value_len, &table, &sfi_end ); sfi = sfi_end)
+    {
+        if (!key_is( key, "StringFileInfo" )) continue;
+        for (; ver_block( table, sfi_end, &key, &value, &value_len, &str, &table_end ); table = table_end)
+        {
+            for (; ver_block( str, table_end, &key, &value, &value_len, &children, &str_next ); str = str_next)
+                if (value_len && key_is( key, field )) return (const WCHAR *)value;
+        }
+    }
+    return NULL;
+}
+
+static char *utf16_name( const WCHAR *str, const BYTE *end )
+{
+    char *ret = malloc( 512 ), *p = ret;
+
+    if (!ret) return NULL;
+    while ((const BYTE *)(str + 1) <= end && *str == ' ') str++;
+    for (; (const BYTE *)(str + 1) <= end && *str && p - ret < 500; str++)
+    {
+        unsigned int ch = *str;
+
+        if (ch >= 0xd800 && ch < 0xdc00 && (const BYTE *)(str + 2) <= end && str[1] >= 0xdc00 && str[1] < 0xe000)
+        {
+            ch = 0x10000 + ((ch - 0xd800) << 10) + (str[1] - 0xdc00);
+            str++;
+        }
+        if (ch == '/' || ch < ' ') ch = '_';
+        if (ch < 0x80) *p++ = ch;
+        else if (ch < 0x800) { *p++ = 0xc0 | (ch >> 6); *p++ = 0x80 | (ch & 0x3f); }
+        else if (ch < 0x10000) { *p++ = 0xe0 | (ch >> 12); *p++ = 0x80 | ((ch >> 6) & 0x3f); *p++ = 0x80 | (ch & 0x3f); }
+        else { *p++ = 0xf0 | (ch >> 18); *p++ = 0x80 | ((ch >> 12) & 0x3f); *p++ = 0x80 | ((ch >> 6) & 0x3f); *p++ = 0x80 | (ch & 0x3f); }
+    }
+    while (p > ret && p[-1] == ' ') p--;
+    *p = 0;
+    if (!ret[0] || ret[0] == '.') { free( ret ); return NULL; }
+    return ret;
+}
+
+static char *get_version_name( const char *unix_path )
+{
+    static const char *fields[] = { "FileDescription", "ProductName" };
+    IMAGE_DOS_HEADER dos;
+    IMAGE_FILE_HEADER fh;
+    IMAGE_SECTION_HEADER sec;
+    IMAGE_DATA_DIRECTORY dir;
+    WORD magic;
+    DWORD sig, res_off = 0, res_size = 0, res_rva = 0, i;
+    off_t pos;
+    const BYTE *level, *entry;
+    const IMAGE_RESOURCE_DATA_ENTRY *data;
+    BYTE *res = NULL;
+    char *ret = NULL;
+    int fd;
+
+    if (!unix_path || (fd = open( unix_path, O_RDONLY )) == -1) return NULL;
+    if (!pe_read( fd, 0, &dos, sizeof(dos) ) || dos.e_magic != IMAGE_DOS_SIGNATURE) goto done;
+    if (!pe_read( fd, dos.e_lfanew, &sig, sizeof(sig) ) || sig != IMAGE_NT_SIGNATURE) goto done;
+    pos = dos.e_lfanew + sizeof(sig);
+    if (!pe_read( fd, pos, &fh, sizeof(fh) )) goto done;
+    pos += sizeof(fh);
+    if (!pe_read( fd, pos, &magic, sizeof(magic) )) goto done;
+    if (magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC)
+        pos += offsetof( IMAGE_OPTIONAL_HEADER32, DataDirectory );
+    else if (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        pos += offsetof( IMAGE_OPTIONAL_HEADER64, DataDirectory );
+    else goto done;
+    if (!pe_read( fd, pos + IMAGE_DIRECTORY_ENTRY_RESOURCE * sizeof(dir), &dir, sizeof(dir) )) goto done;
+    if (!dir.VirtualAddress || !dir.Size) goto done;
+
+    pos = dos.e_lfanew + sizeof(sig) + sizeof(fh) + fh.SizeOfOptionalHeader;
+    for (i = 0; i < fh.NumberOfSections; i++, pos += sizeof(sec))
+    {
+        if (!pe_read( fd, pos, &sec, sizeof(sec) )) goto done;
+        if (dir.VirtualAddress >= sec.VirtualAddress &&
+            dir.VirtualAddress < sec.VirtualAddress + sec.SizeOfRawData)
+        {
+            res_rva = sec.VirtualAddress;
+            res_off = sec.PointerToRawData;
+            res_size = sec.SizeOfRawData;
+            break;
+        }
+    }
+    if (!res_size || res_size > 64 * 1024 * 1024 || !(res = malloc( res_size ))) goto done;
+    if (!pe_read( fd, res_off, res, res_size )) goto done;
+
+    if (!(level = res_find_entry( res, res_size, dir.VirtualAddress - res_rva, 16, FALSE ))) goto done;
+    if (!(entry = res_find_entry( res, res_size, level - res, 0, TRUE ))) goto done;
+    if (!(entry = res_find_entry( res, res_size, entry - res, 0, TRUE ))) goto done;
+    if (entry + sizeof(*data) > res + res_size) goto done;
+    data = (const IMAGE_RESOURCE_DATA_ENTRY *)entry;
+    if (data->OffsetToData < res_rva || data->OffsetToData - res_rva + data->Size > res_size) goto done;
+    level = res + data->OffsetToData - res_rva;
+    for (i = 0; i < ARRAY_SIZE(fields) && !ret; i++)
+    {
+        const WCHAR *str = ver_find_string( level, level + data->Size, fields[i] );
+        if (str) ret = utf16_name( str, level + data->Size );
+    }
+
+done:
+    free( res );
+    close( fd );
+    return ret;
+}
+
+static char *get_link_name( const char *image_path )
+{
+    const char *parent = getenv( "WINE_APP_LINK_NAME" );
+    char *name = get_version_name( app_link_unix_image ? app_link_unix_image : image_path );
+    size_t len;
+
+    if (!name) return extract_exe_name( image_path );
+    if (parent && (len = strlen( parent )) && !strncmp( name, parent, len ) && name[len] == ' ')
+        name[len] = 0;
+    return name;
+}
+
 static char *get_app_display_name(const char *image_path)
 {
     const char *name = getenv("WINE_APP_DISPLAY_NAME");
@@ -797,12 +977,12 @@ static char *get_app_display_name(const char *image_path)
     char *ret, *p;
 
     if (!name || !name[0] || name[0] == '.' || !(ret = strdup(name)))
-        return extract_exe_name(image_path);
+        return get_link_name(image_path);
 
     if (owner && owner[0] && !image_is(image_path, owner))
     {
         free(ret);
-        return extract_exe_name(image_path);
+        return get_link_name(image_path);
     }
 
     for (p = ret; *p; p++)
@@ -830,6 +1010,7 @@ static void replace_wineloader_path_with_link(char **wineloader_path, const char
 
         /* Pass the app name to the preloader through an env var. */
         setenv("WINEPRELOADERAPPNAME", app_name, 1);
+        setenv("WINE_APP_LINK_NAME", app_name, 1);
         free(app_name);
     }
 }
@@ -868,11 +1049,10 @@ static void preloader_exec( char **argv, const char *image_path )
 #if defined(__APPLE__) && !defined(HAVE_WINE_PRELOADER)
     /* CW HACK 22144: Create and exec a more descriptively-named link to the loader,
      * which will show up as the icon name in the Dock.
-     * When the preloader is not being used, WINEDLLPATH needs to be set correctly for
-     * the loader to find ntdll.so, so don't even attempt this unless WINEDLLPATH is set.
+     * The link directory has a link to ntdll.so, and ntdll.so finds the rest of
+     * Wine from its real path.
      */
-    if (getenv("WINEDLLPATH"))
-        replace_wineloader_path_with_link( &(argv[1]), image_path );
+    replace_wineloader_path_with_link( &(argv[1]), image_path );
 #endif
 
     execv( argv[1], argv + 1 );
@@ -2593,6 +2773,17 @@ static void reexec_loader( int argc, char *argv[], char *extra_arg )
     char **new_argv;
 
     /* have to exec if we have a preloader, or an argument, or if we are the initial wrapper */
+    const char *image_path = argv[0];
+
+#if defined(__APPLE__) && !defined(HAVE_WINE_PRELOADER)
+    /* Exec through a link named after the program, so the Dock shows its name. */
+    if (!extra_arg && argc > 1)
+    {
+        pre_exec();
+        image_path = app_link_unix_image = argv[1];
+    }
+    else
+#endif
     if (!pre_exec() && !extra_arg && dlsym( RTLD_DEFAULT, "wine_main_preload_info" )) return;
 
     if (extra_arg)
@@ -2610,7 +2801,7 @@ static void reexec_loader( int argc, char *argv[], char *extra_arg )
     /* default to 32-bit loader to support 32-bit prefixes */
     if (machine == IMAGE_FILE_MACHINE_AMD64) machine = IMAGE_FILE_MACHINE_I386;
 
-    loader_exec( new_argv, machine, argv[0] );
+    loader_exec( new_argv, machine, image_path );
     fatal_error( "could not exec the wine loader\n" );
 }
 
