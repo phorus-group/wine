@@ -338,6 +338,35 @@ static void TanninApplyDisplayName(void)
         [super dealloc];
     }
 
+    - (NSRunningApplication*) runningSiblingWithPolicy:(NSApplicationActivationPolicy)policy onScreen:(BOOL)onScreen
+    {
+        NSRunningApplication* current = [NSRunningApplication currentApplication];
+        NSURL* executable = current.executableURL;
+        NSMutableSet* owners = nil;
+
+        if (!executable) return nil;
+
+        if (onScreen)
+        {
+            CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+
+            owners = [NSMutableSet set];
+            for (NSDictionary* info in (NSArray*)windows)
+                [owners addObject:info[(NSString*)kCGWindowOwnerPID]];
+            if (windows) CFRelease(windows);
+        }
+
+        for (NSRunningApplication* app in [[NSWorkspace sharedWorkspace] runningApplications])
+        {
+            if (app.processIdentifier == current.processIdentifier || app.terminated) continue;
+            if (app.activationPolicy != policy) continue;
+            if (![app.executableURL isEqual:executable]) continue;
+            if (owners && ![owners containsObject:@(app.processIdentifier)]) continue;
+            return app;
+        }
+        return nil;
+    }
+
     - (void) transformProcessToForeground:(BOOL)activateIfTransformed
     {
         if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
@@ -347,6 +376,15 @@ static void TanninApplyDisplayName(void)
             NSString* bundleName;
             NSString* title;
             NSMenuItem* item;
+
+            if ([self runningSiblingWithPolicy:NSApplicationActivationPolicyRegular onScreen:NO])
+            {
+                if ([NSApp activationPolicy] == NSApplicationActivationPolicyProhibited)
+                    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+                if (activateIfTransformed)
+                    [self tryToActivateIgnoringOtherApps:YES];
+                return;
+            }
 
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
 
@@ -2565,8 +2603,19 @@ static void TanninApplyDisplayName(void)
 
         if (bestOption.orderedOutForMinimize)
             [bestOption restoreFromOrderOutForMinimize];
-        else
+        else if (bestOption)
             [bestOption deminiaturize:self];
+        else
+        {
+            NSRunningApplication* sibling = [self runningSiblingWithPolicy:NSApplicationActivationPolicyAccessory onScreen:YES];
+
+            if (sibling)
+            {
+                if ([NSApplication instancesRespondToSelector:@selector(yieldActivationToApplication:)])
+                    [NSApp yieldActivationToApplication:sibling];
+                [sibling activateWithOptions:0];
+            }
+        }
     }
 
     - (void) setRetinaMode:(BOOL)mode
