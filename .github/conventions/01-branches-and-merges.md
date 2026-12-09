@@ -4,8 +4,8 @@
 
 - `upstream` follows WineHQ's `master` and has no other commits.
 - `main` is the default branch. Upstream files change on `main` only through merges and through
-  commits that a person would also send upstream or that the tannin product needs.
-- phorus group's own files are `.github/` and `AGENTS.md`. They are left out of the patch queue that
+  commits that a person would also send upstream or that the Tannin product needs.
+- Phorus Group's own files are `.github/` and `AGENTS.md`. They are left out of the patch queue that
   `engine-build` exports.
 - A merge of an upstream release is one pull request from `merge/<upstream tag>` to `main`, made with
   `git merge <upstream tag>`. Its commit message lists each conflict and how it was fixed.

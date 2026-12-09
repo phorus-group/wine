@@ -3,7 +3,7 @@
 [![GitHub license](https://img.shields.io/badge/license-LGPL%202.1%20or%20later-blue.svg?style=flat)](../COPYING.LIB)
 
 Fork of upstream Wine with the CodeWeavers changes, for the engine of
-[tannin](https://github.com/tannin-app/tannin).
+[Tannin](https://github.com/tannin-app/tannin).
 
 ---
 
@@ -22,8 +22,8 @@ Fork of upstream Wine with the CodeWeavers changes, for the engine of
 
 Upstream Wine from https://gitlab.winehq.org/wine/wine with its whole history, the changes of
 CodeWeavers' public CrossOver source archive, the commits of branch `wine1123` of
-`dappermint/winecx` with their authors, and phorus group's own commits. The root of the repository
-is Wine's tree. phorus group's files are this folder and `AGENTS.md`.
+`dappermint/winecx` with their authors, and Phorus Group's own commits. The root of the repository
+is Wine's tree. Phorus Group's files are this folder and `AGENTS.md`.
 
 The `dlls/lsteamclient` folder of `wine1123` is left out, because its `LICENSE` is Valve's
 Steamworks SDK licence.
@@ -33,15 +33,15 @@ Steamworks SDK licence.
 Everything outside this list is upstream Wine. Each change is a commit with its author and date in
 `git log upstream..main`.
 
-| Change | Source | Why the tannin engine needs it |
+| Change | Source | Why the Tannin engine needs it |
 |---|---|---|
 | The Mac changes of CrossOver | CodeWeavers' public source archive, branch `codeweavers/<version>` | The base that the winecx commits below are made on |
 | Merges of Wine releases into the CrossOver tree, msync fixes in `ntdll` and `server`, D3DMetal surface fixes in `winemac.drv`, a Dock name and icon per executable, and `FlsGetValue2` in `kernelbase` for Unity games | Branch `wine1123` of `dappermint/winecx` | A newer Wine than the CrossOver archive, and games that need these fixes |
 | The engine runs from any folder as one bundle, and `compatdb.so` can set the DLL path, the load order, the DPI awareness and the large address awareness of each process | Mach9, branch `arm64-patched` of `athei/wine`, adapted to this tree | The per-game settings of `compatdb` in the tannin monorepo |
-| When `TANNIN_ICON_FRAME` is `1`, the Dock icon of a Windows program gets a frame in the colours of the tannin icon | phorus group | The icon frame setting of the tannin app, to tell a Windows program from a Mac app in the Dock and the app switcher |
-| The Dock entry has the name of the Windows program | phorus group | The Dock and the app switcher show the program's name |
+| When `TANNIN_ICON_FRAME` is `1`, the Dock icon of a Windows program gets a frame in the colours of the Tannin icon | Phorus Group | The icon frame setting of the Tannin app, to tell a Windows program from a Mac app in the Dock and the app switcher |
+| The Dock entry has the name of the Windows program | Phorus Group | The Dock and the app switcher show the program's name |
 
-The `arm64` branch has the same fork files on Mach9's arm64 Wine, and two phorus group commits
+The `arm64` branch has the same fork files on Mach9's arm64 Wine, and two Phorus Group commits
 that start Wine on 16K pages when `KUSER_SHARED_DATA` is above 4GB.
 
 ## Branches
@@ -67,11 +67,11 @@ make -j$(sysctl -n hw.ncpu)
 ```
 
 On Apple silicon the build runs in an x86_64 shell, opened with `arch -x86_64 zsh`, with x86_64
-Homebrew packages. The options of the tannin engine are in `engine-build` of the tannin monorepo.
+Homebrew packages. The options of the Tannin engine are in `engine-build` of the tannin monorepo.
 
 ## Sending a change upstream
 
-A fix that is not glue for the tannin product goes to WineHQ as a merge request, and stays in
+A fix that is not glue for the Tannin product goes to WineHQ as a merge request, and stays in
 `main` whatever the reply. [conventions/04-sending-fixes-upstream.md](conventions/04-sending-fixes-upstream.md)
 has the steps.
 
