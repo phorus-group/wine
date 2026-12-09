@@ -39,7 +39,9 @@ Everything outside this list is upstream Wine. Each change is a commit with its 
 | Merges of Wine releases into the CrossOver tree, msync fixes in `ntdll` and `server`, D3DMetal surface fixes in `winemac.drv`, a Dock name and icon per executable, and `FlsGetValue2` in `kernelbase` for Unity games | Branch `wine1123` of `dappermint/winecx` | A newer Wine than the CrossOver archive, and games that need these fixes |
 | The engine runs from any folder as one bundle, and `compatdb.so` can set the DLL path, the load order, the DPI awareness and the large address awareness of each process | Mach9, branch `arm64-patched` of `athei/wine`, adapted to this tree | The per-game settings of `compatdb` in the tannin monorepo |
 | When `TANNIN_ICON_FRAME` is `1`, the Dock icon of a Windows program gets a frame in the colours of the Tannin icon | Phorus Group | The icon frame setting of the Tannin app, to tell a Windows program from a Mac app in the Dock and the app switcher |
-| The Dock entry has the name of the Windows program | Phorus Group | The Dock and the app switcher show the program's name |
+| The Dock entry has the name of the Windows program, its `FileDescription`, or the file name when that is empty, as Windows names a taskbar button | Phorus Group | The Dock and the app switcher show the name Windows shows |
+| Processes started through the same loader link share one Dock entry | Phorus Group | Steam shows one Dock entry for steam.exe and its web helper, and macOS quits a process that gives its entry up later |
+| Swapchain views of child windows are stacked in the Win32 order of the windows and hidden with them | Phorus Group | Steam renders its frame and its store into two child windows, and stacking by the last present put the frame over the store |
 
 The `arm64` branch has the same fork files on Mach9's arm64 Wine, and two Phorus Group commits
 that start Wine on 16K pages when `KUSER_SHARED_DATA` is above 4GB.
