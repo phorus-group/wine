@@ -4,6 +4,7 @@
  * Copyright 1994 Alexandre Julliard
  * Copyright 2019 Zhiyi Zhang for CodeWeavers
  * Copyright 2021 Jacek Caban for CodeWeavers
+ * Copyright 2026 Phorus Group
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -4589,6 +4590,34 @@ static LONG apply_display_settings( struct source *target, const DEVMODEW *devmo
     return ret;
 }
 
+static double logical_mode_scale(void)
+{
+    static double scale = -1;
+    const char *env;
+
+    if (scale < 0) scale = (env = getenv( "WINE_LOGICAL_MODE_SCALE" )) ? atof( env ) : 0;
+    return scale > 1 ? scale : 0;
+}
+
+static BOOL source_get_logical_settings( const struct source *source, DEVMODEW *mode )
+{
+    double scale = logical_mode_scale();
+
+    if (!scale || !source_get_current_settings( source, mode )) return FALSE;
+    mode->dmPelsWidth = mode->dmPelsWidth / scale;
+    mode->dmPelsHeight = mode->dmPelsHeight / scale;
+    return TRUE;
+}
+
+static BOOL is_logical_mode( const struct source *source, const DEVMODEW *devmode )
+{
+    DEVMODEW logical = {.dmSize = sizeof(DEVMODEW)};
+
+    if (!devmode || !source_get_logical_settings( source, &logical )) return FALSE;
+    return (devmode->dmFields & DM_PELSWIDTH) && devmode->dmPelsWidth == logical.dmPelsWidth &&
+           (devmode->dmFields & DM_PELSHEIGHT) && devmode->dmPelsHeight == logical.dmPelsHeight;
+}
+
 /***********************************************************************
  *	     NtUserChangeDisplaySettings    (win32u.@)
  */
@@ -4605,6 +4634,13 @@ LONG WINAPI NtUserChangeDisplaySettings( UNICODE_STRING *devname, DEVMODEW *devm
     if ((!devname || !devname->Length) && !devmode) return apply_display_settings( NULL, NULL, hwnd, flags, lparam );
 
     if (!(source = find_source( devname ))) return DISP_CHANGE_BADPARAM;
+
+    if (is_logical_mode( source, devmode ))
+    {
+        TRACE( "keeping the current mode for the logical size %ux%u\n", devmode->dmPelsWidth, devmode->dmPelsHeight );
+        source_release( source );
+        return DISP_CHANGE_SUCCESSFUL;
+    }
 
     if (!source_get_full_mode( source, devmode, &full_mode )) ret = DISP_CHANGE_BADMODE;
     else if ((flags & CDS_UPDATEREGISTRY) && !source_set_registry_settings( source, &full_mode )) ret = DISP_CHANGE_NOTUPDATED;
@@ -4670,8 +4706,11 @@ BOOL WINAPI NtUserEnumDisplaySettings( UNICODE_STRING *device, DWORD index, DEVM
     devmode->dmDriverExtra = 0;
 
     if (index == ENUM_REGISTRY_SETTINGS) ret = source_get_registry_settings( source, devmode );
-    else if (index == ENUM_CURRENT_SETTINGS) ret = source_get_current_settings( source, devmode );
+    else if (index == ENUM_CURRENT_SETTINGS)
+        ret = source_get_logical_settings( source, devmode ) || source_get_current_settings( source, devmode );
     else if (index == WINE_ENUM_PHYSICAL_SETTINGS) ret = FALSE;
+    else if (logical_mode_scale())
+        ret = index ? source_enum_display_settings( source, index - 1, devmode, flags ) : source_get_logical_settings( source, devmode );
     else ret = source_enum_display_settings( source, index, devmode, flags );
     source_release( source );
 
