@@ -111,77 +111,46 @@ static NSString* WineLocalizedString(unsigned int stringID)
 
 
 
-static NSColor* TanninColor(unsigned int hex)
+static NSImage* ImageFromEnvironment(const char* name)
 {
-    return [NSColor colorWithSRGBRed:((hex >> 16) & 0xFF) / 255.0
-                               green:((hex >> 8) & 0xFF) / 255.0
-                                blue:(hex & 0xFF) / 255.0
-                               alpha:1];
+    const char* path = getenv(name);
+    NSImage* image;
+    if (!path || !*path)
+        return nil;
+    image = [[[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:path]] autorelease];
+    return [image isValid] ? image : nil;
 }
 
-static NSBezierPath* TanninDropPath(NSRect r)
+static NSImage* FramedApplicationIcon(NSImage* icon)
 {
-    NSBezierPath* path = [NSBezierPath bezierPath];
-    CGFloat w = r.size.width, h = r.size.height, radius = w / 2;
-    NSPoint top = NSMakePoint(NSMidX(r), NSMaxY(r));
-    NSPoint center = NSMakePoint(NSMidX(r), NSMinY(r) + radius);
-    [path moveToPoint:top];
-    [path curveToPoint:NSMakePoint(NSMaxX(r), center.y)
-         controlPoint1:NSMakePoint(NSMidX(r) + w * 0.12, NSMaxY(r) - h * 0.22)
-         controlPoint2:NSMakePoint(NSMaxX(r), center.y + h * 0.18)];
-    [path appendBezierPathWithArcWithCenter:center radius:radius startAngle:0 endAngle:180 clockwise:YES];
-    [path curveToPoint:top
-         controlPoint1:NSMakePoint(NSMinX(r), center.y + h * 0.18)
-         controlPoint2:NSMakePoint(NSMidX(r) - w * 0.12, NSMaxY(r) - h * 0.22)];
-    [path closePath];
-    return path;
-}
-
-NSImage* TanninFramedIcon(NSImage* icon)
-{
-    const char* setting = getenv("TANNIN_ICON_FRAME");
-    if (!setting || strcmp(setting, "1"))
+    NSImage* underlay = ImageFromEnvironment("WINE_ICON_UNDERLAY");
+    NSImage* overlay = ImageFromEnvironment("WINE_ICON_OVERLAY");
+    const char* inset_setting = getenv("WINE_ICON_INSET");
+    CGFloat inset = inset_setting ? atof(inset_setting) : 0;
+    if (!underlay && !overlay)
         return icon;
     if (!icon)
         icon = [NSImage imageNamed:NSImageNameApplicationIcon];
     if (!icon)
         return nil;
+    if (inset < 0 || inset >= 0.5)
+        inset = 0;
 
     const CGFloat size = 1024;
-    NSImage* framed = [[[NSImage alloc] initWithSize:NSMakeSize(size, size)] autorelease];
+    NSRect canvas = NSMakeRect(0, 0, size, size);
+    NSImage* framed = [[[NSImage alloc] initWithSize:canvas.size] autorelease];
     [framed lockFocus];
     [[NSGraphicsContext currentContext] setImageInterpolation:NSImageInterpolationHigh];
-
-    NSRect outer = NSMakeRect(size * 0.098, size * 0.098, size * 0.804, size * 0.804);
-    NSBezierPath* ring = [NSBezierPath bezierPathWithRoundedRect:outer xRadius:size * 0.18 yRadius:size * 0.18];
-    NSGradient* wine = [[[NSGradient alloc] initWithStartingColor:TanninColor(0x9A3B49) endingColor:TanninColor(0x4A1620)] autorelease];
-    [wine drawInBezierPath:ring angle:-90];
-
-    NSRect inner = NSInsetRect(outer, size * 0.045, size * 0.045);
-    NSBezierPath* well = [NSBezierPath bezierPathWithRoundedRect:inner xRadius:size * 0.14 yRadius:size * 0.14];
-    [TanninColor(0x1E1A1B) setFill];
-    [well fill];
-
-    [NSGraphicsContext saveGraphicsState];
-    [well addClip];
-    [icon drawInRect:NSInsetRect(inner, size * 0.04, size * 0.04) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
-    [NSGraphicsContext restoreGraphicsState];
-
-    NSRect badge = NSMakeRect(NSMaxX(outer) - size * 0.235, NSMinY(outer) - size * 0.035, size * 0.27, size * 0.27);
-    NSBezierPath* disc = [NSBezierPath bezierPathWithOvalInRect:badge];
-    [wine drawInBezierPath:disc angle:-90];
-    NSRect drop = NSMakeRect(NSMidX(badge) - badge.size.width * 0.22, NSMidY(badge) - badge.size.height * 0.3,
-                             badge.size.width * 0.44, badge.size.height * 0.58);
-    NSGradient* skin = [[[NSGradient alloc] initWithStartingColor:TanninColor(0xF7E3D4) endingColor:TanninColor(0xE9B9A3)] autorelease];
-    [skin drawInBezierPath:TanninDropPath(drop) angle:-90];
-
+    [underlay drawInRect:canvas fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+    [icon drawInRect:NSInsetRect(canvas, size * inset, size * inset) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+    [overlay drawInRect:canvas fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
     [framed unlockFocus];
     return framed;
 }
 
-static NSString* TanninDisplayName;
+static NSString* HostDisplayName;
 
-static void TanninApplyDisplayName(void)
+static void ApplyHostDisplayName(void)
 {
     typedef CFTypeRef (*get_asn_fn)(void);
     typedef OSStatus (*set_item_fn)(int, CFTypeRef, CFStringRef, CFStringRef, CFDictionaryRef*);
@@ -191,7 +160,7 @@ static void TanninApplyDisplayName(void)
     static dispatch_once_t once;
     CFTypeRef asn;
 
-    if (![TanninDisplayName length]) return;
+    if (![HostDisplayName length]) return;
     dispatch_once(&once, ^{
         CFBundleRef bundle = CFBundleGetBundleWithIdentifier(CFSTR("com.apple.LaunchServices"));
         if (!bundle) return;
@@ -201,7 +170,7 @@ static void TanninApplyDisplayName(void)
     });
     if (!get_asn || !set_item || !display_name_key || !*display_name_key) return;
     if (!(asn = get_asn())) return;
-    set_item(-2, asn, *display_name_key, (CFStringRef)TanninDisplayName, NULL);
+    set_item(-2, asn, *display_name_key, (CFStringRef)HostDisplayName, NULL);
 }
 
 @interface WineApplicationController ()
@@ -551,8 +520,8 @@ static void TanninApplyDisplayName(void)
             // CrossOver Hack 10912: Mac Edit menu
             [self changeEditMenuKeyEquivalentsForWindow:[NSApp keyWindow]];
 
-            [NSApp setApplicationIconImage:TanninFramedIcon(self.applicationIcon)];
-            TanninApplyDisplayName();
+            [NSApp setApplicationIconImage:FramedApplicationIcon(self.applicationIcon)];
+            ApplyHostDisplayName();
         }
     }
 
@@ -3020,10 +2989,10 @@ void macdrv_set_application_name(CFStringRef name)
     NSString* copy = [[(NSString*)name copy] autorelease];
 
     OnMainThreadAsync(^{
-        [TanninDisplayName release];
-        TanninDisplayName = [copy retain];
+        [HostDisplayName release];
+        HostDisplayName = [copy retain];
         if ([NSApp activationPolicy] == NSApplicationActivationPolicyRegular)
-            TanninApplyDisplayName();
+            ApplyHostDisplayName();
     });
 }
 
