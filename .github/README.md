@@ -3,7 +3,7 @@
 [![GitHub license](https://img.shields.io/badge/license-LGPL%202.1%20or%20later-blue.svg?style=flat)](../COPYING.LIB)
 
 Fork of upstream Wine with the CodeWeavers changes, for the engine of
-[Tannin](https://github.com/tannin-app/tannin).
+[Tannin](https://github.com/phorus-group/tannin).
 
 ---
 

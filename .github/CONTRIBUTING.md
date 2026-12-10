@@ -5,7 +5,7 @@ fixes/changes/improvements via pull requests.
 
 ## Submitting issues
 
-Submit issues [here](https://github.com/tannin-app/wine/issues). A bug of Wine that also happens
+Submit issues [here](https://github.com/phorus-group/wine/issues). A bug of Wine that also happens
 with upstream Wine belongs in [WineHQ's bug tracker](https://bugs.winehq.org).
 
 * Search for existing issues to avoid reporting duplicates.
@@ -14,7 +14,7 @@ with upstream Wine belongs in [WineHQ's bug tracker](https://bugs.winehq.org).
 
 ## Submitting PRs
 
-Submit PRs [here](https://github.com/tannin-app/wine/pulls).
+Submit PRs [here](https://github.com/phorus-group/wine/pulls).
 
 * All development is performed in the `main` branch. Base PRs against `main`.
 * A merge of an upstream release is one PR from `merge/<upstream tag>` to `main`. Its commit message
