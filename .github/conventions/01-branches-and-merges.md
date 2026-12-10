@@ -9,7 +9,7 @@
 - A merge of an upstream release is one pull request from `merge/<upstream tag>` to `main`, made with
   `git merge <upstream tag>`. Its commit message lists each conflict and how it was fixed.
 - A merge is done when the build passes and the Windows Steam client installs and shows its sign-in
-  window on the reference Mac.
+  window on a Mac.
 - Commits copied from another repository keep their author, author date and message.
 - Code from a repository without a licence, or with a licence that is not open source, is not
   copied. `dlls/lsteamclient` of `dappermint/winecx` is left out for this reason.
