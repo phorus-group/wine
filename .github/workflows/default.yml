@@ -12,7 +12,7 @@ on:
 
 jobs:
   default-workflow:
-    uses: phorus-group/workflows/.github/workflows/mac.c.make.yml@main
+    uses: ./.github/workflows/mac.c.make.yml
     with:
       runs-on: macos-26-intel
       brew-packages: bison pkg-config mingw-w64 molten-vk gnutls freetype sdl2
