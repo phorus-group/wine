@@ -12,6 +12,7 @@ Fork of upstream Wine with the CodeWeavers changes and Mac changes of its own.
 - [What the fork changes](#what-the-fork-changes)
 - [Branches](#branches)
 - [Building](#building)
+- [Releases](#releases)
 - [Sending a change upstream](#sending-a-change-upstream)
 - [Building and contributing](#building-and-contributing)
 
@@ -70,6 +71,25 @@ make -j$(sysctl -n hw.ncpu)
 
 On Apple silicon the build runs in an x86_64 shell, opened with `arch -x86_64 zsh`, with x86_64
 Homebrew packages.
+
+## Releases
+
+A release is named by the Wine version in `VERSION` and the CalVer of the day, such as
+`11.23-2026.12.1-<short sha>`. "Draft Release" in the Actions tab makes the draft on `main`, and
+publishing it runs "Release Build". That workflow builds Wine for the architecture that
+`.github/build-inputs.json` names, with `.github/scripts/build-macos.sh`, against the release file of
+[phorus-group/wine-macos-toolchain](https://github.com/phorus-group/wine-macos-toolchain) named there
+by URL and SHA-256. It uploads `wine-<tag>-<arch>.tar.xz` and `SHA256SUMS`. Each file has Wine's
+install tree in `stage`, the licence files of the source in `src` and the version, architecture and
+commit in `release.json`. Run by hand with a tag, and with a branch in `ref` for a draft whose tag
+does not exist yet, "Release Build" builds only a file the release does not have yet.
+
+The same build on a Mac, with the toolchain release file unpacked into `toolchain` and its
+`install.sh` run once:
+
+```bash
+TOOLCHAIN=$PWD/toolchain DESTDIR=$PWD/stage .github/scripts/build-macos.sh
+```
 
 ## Sending a change upstream
 

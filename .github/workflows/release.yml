@@ -1,0 +1,169 @@
+name: "Release Build"
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release to build for"
+        type: string
+        required: true
+      ref:
+        description: "Branch or commit to build, for a draft release whose tag does not exist yet. Empty builds the tag"
+        type: string
+        required: false
+        default: ""
+
+jobs:
+  notify-start:
+    name: Notify pipeline started
+    runs-on: ubuntu-latest
+    outputs:
+      thread-ts: ${{ steps.slack.outputs.notifications-thread-ts }}
+    steps:
+      - uses: phorus-group/slack-pipeline-notify-action@main
+        id: slack
+        with:
+          slack-token: ${{ secrets.SLACK_BOT_TOKEN }}
+          notifications-channel: "C0AMP6VM0EB"
+          status: running
+          releases-channel: "C0AM8AEGJG7"
+          release: ${{ github.event_name == 'release' }}
+          release-url: ${{ github.event.release.html_url }}
+
+  inputs:
+    name: Read the build inputs
+    runs-on: ubuntu-latest
+    outputs:
+      arch: ${{ steps.arch.outputs.arch }}
+      runs-on: ${{ steps.arch.outputs.runs-on }}
+      present: ${{ steps.existing.outputs.present }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || env.TAG }}
+          sparse-checkout: .github
+
+      - name: Read the architecture
+        id: arch
+        run: |
+          arch="$(jq -r '.arch' .github/build-inputs.json)"
+          if [ "$arch" = x86_64 ]; then
+            runner=macos-26-intel
+          elif [ "$arch" = arm64 ]; then
+            runner=xcode-27
+          else
+            echo "::error::.github/build-inputs.json has arch '$arch', use x86_64 or arm64"
+            exit 1
+          fi
+          echo "arch=$arch" >> "$GITHUB_OUTPUT"
+          echo "runs-on=$runner" >> "$GITHUB_OUTPUT"
+
+      - name: Check for the release file
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ steps.arch.outputs.arch }}
+        run: |
+          present=false
+          if grep -qx "wine-$TAG-$ARCH.tar.xz" < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); then
+            present=true
+          fi
+          echo "present=$present" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ needs.inputs.outputs.arch }}
+    needs: [inputs]
+    if: ${{ needs.inputs.outputs.present != 'true' }}
+    runs-on: ${{ needs.inputs.outputs.runs-on }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      ARCH: ${{ needs.inputs.outputs.arch }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || env.TAG }}
+
+      - name: Fetch the toolchain
+        run: |
+          .github/scripts/fetch-input.sh toolchain "$RUNNER_TEMP/toolchain"
+          "$RUNNER_TEMP/toolchain/install.sh"
+
+      - name: Build Wine
+        env:
+          TOOLCHAIN: ${{ runner.temp }}/toolchain
+          BUILD_DIR: ${{ runner.temp }}/build
+          DESTDIR: ${{ runner.temp }}/stage
+        run: .github/scripts/build-macos.sh
+
+      - name: Pack the release file
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist"
+          .github/scripts/pack-release.sh "$TAG" "$RUNNER_TEMP/stage" "$RUNNER_TEMP/dist"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wine-${{ env.ARCH }}
+          path: ${{ runner.temp }}/dist/wine-*.tar.xz
+          compression-level: 0
+
+  publish:
+    name: Upload to the release
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+
+      - name: Upload the files and their SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ runner.temp }}/release
+        run: |
+          cd "$RELEASE"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'wine-*.tar.xz' --skip-existing || true
+          sha256sum -- wine-*.tar.xz > SHA256SUMS
+          gh release upload "$TAG" wine-*.tar.xz SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+
+  notify-end:
+    name: Notify pipeline finished
+    needs: [inputs, build, publish]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    outputs:
+      thread-ts: ${{ steps.slack.outputs.notifications-thread-ts }}
+    steps:
+      - uses: phorus-group/slack-pipeline-notify-action@main
+        id: slack
+        with:
+          slack-token: ${{ secrets.SLACK_BOT_TOKEN }}
+          notifications-channel: "C0AMP6VM0EB"
+          status: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          releases-channel: "C0AM8AEGJG7"
+          release: ${{ github.event_name == 'release' }}
+          release-url: ${{ github.event.release.html_url }}
+
+  ci-assistant:
+    needs: [notify-start, inputs, build, publish, notify-end]
+    if: ${{ failure() }}
+    uses: phorus-group/workflows/.github/workflows/ci-assistant.yml@main
+    with:
+      slack-failure-channel: "C0AMP6VM0EB"
+      slack-thread-ts: ${{ needs.notify-end.outputs.thread-ts || needs.notify-start.outputs.thread-ts }}
+      admin-users: ${{ vars.CI_ASSISTANT_ADMIN_USERS }}
+      banned-users: ${{ vars.CI_ASSISTANT_BANNED_USERS }}
+      github-app-id: "3210197"
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+      github-app-private-key: ${{ secrets.CI_ASSISTANT_PRIVATE_KEY }}
