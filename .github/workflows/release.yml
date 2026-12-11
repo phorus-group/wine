@@ -105,12 +105,32 @@ jobs:
           .github/scripts/fetch-input.sh toolchain "$RUNNER_TEMP/toolchain"
           "$RUNNER_TEMP/toolchain/install.sh"
 
+      - name: Install ccache
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ccache.tar.gz" \
+            https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz
+          echo "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72  $RUNNER_TEMP/ccache.tar.gz" \
+            | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/ccache.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/ccache-4.14.4-darwin" >> "$GITHUB_PATH"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ matrix.arch }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.arch }}-
+
       - name: Build Wine
         env:
           TOOLCHAIN: ${{ runner.temp }}/toolchain
           BUILD_DIR: ${{ runner.temp }}/build
           DESTDIR: ${{ runner.temp }}/stage
-        run: .github/scripts/build-macos.sh
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_MAXSIZE: 3G
+          CCACHE_COMPILERCHECK: content
+        run: |
+          .github/scripts/build-macos.sh
+          ccache --show-stats
 
       - name: Pack the release file
         run: |

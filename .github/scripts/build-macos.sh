@@ -5,7 +5,7 @@
 #   WINE_SRC   the Wine source, by default the checkout this script is in
 #   BUILD_DIR  the build tree, by default build/wine-$ARCH under the current folder
 #   DESTDIR    the install tree
-# WINE_CONFIGURE_EXTRA adds configure options.
+# WINE_CONFIGURE_EXTRA adds configure options. When ccache is on PATH, every compiler runs through it.
 set -euo pipefail
 
 ARCH="${ARCH:-x86_64}"
@@ -44,6 +44,18 @@ if [ "$ARCH" = arm64 ]; then
   export LDFLAGS="-L$TOOLCHAIN/vulkan-loader/lib $LDFLAGS"
   export CPPFLAGS="-DWINE_HIGH_USER_SHARED_DATA $CPPFLAGS"
   export CROSSCFLAGS="-O2 -DWINE_HIGH_USER_SHARED_DATA -ffile-prefix-map=$HOME=/home"
+fi
+
+if command -v ccache > /dev/null; then
+  wrap="$BUILD_DIR-ccache-bin"
+  mkdir -p "$wrap"
+  for compiler in clang clang++ x86_64-w64-mingw32-clang i686-w64-mingw32-clang x86_64-w64-mingw32-gcc \
+    i686-w64-mingw32-gcc; do
+    if command -v "$compiler" > /dev/null; then
+      ln -sf "$(command -v ccache)" "$wrap/$compiler"
+    fi
+  done
+  export PATH="$wrap:$PATH"
 fi
 
 mkdir -p "$BUILD_DIR"
