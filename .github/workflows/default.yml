@@ -11,24 +11,77 @@ on:
       - main
 
 jobs:
-  default-workflow:
-    uses: ./.github/workflows/mac.c.make.yml
-    with:
-      runs-on: macos-26-intel
-      brew-packages: bison pkg-config mingw-w64 molten-vk gnutls freetype sdl2
-      configure-options: --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --without-x --without-wayland --disable-tests BISON=/usr/local/opt/bison/bin/bison
-      disable-publish: true
-      slack-failure-channel: "C0AMP6VM0EB"
-    secrets:
-      slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+  notify-start:
+    name: default-workflow / Notify pipeline started
+    runs-on: ubuntu-latest
+    outputs:
+      notifications-thread-ts: ${{ steps.slack.outputs.notifications-thread-ts }}
+    steps:
+      - uses: phorus-group/slack-pipeline-notify-action@main
+        id: slack
+        with:
+          slack-token: ${{ secrets.SLACK_BOT_TOKEN }}
+          notifications-channel: "C0AMP6VM0EB"
+          status: running
+          releases-channel: ""
+          release: ${{ github.event_name == 'release' }}
+          release-url: ${{ github.event.release.html_url }}
+
+  build:
+    name: default-workflow / build
+    runs-on: macos-26-intel
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build
+        uses: phorus-group/make-build-action@main
+        with:
+          working-directory: "."
+          brew-packages: bison pkg-config mingw-w64 molten-vk gnutls freetype sdl2
+          configure-options: --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --without-x --without-wayland --disable-tests BISON=/usr/local/opt/bison/bin/bison
+          make-targets: ""
+          artifact-name: make-build
+
+  enforce-all-checks:
+    name: default-workflow / Enforce all checks
+    needs: [build]
+    if: ${{ !failure() && !cancelled() && github.ref_name != github.event.repository.default_branch && github.event_name != 'release' }}
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+    steps:
+      - name: Enforce all checks
+        uses: poseidon/wait-for-status-checks@main
+        with:
+          token: ${{ github.token }}
+          ignore_pattern: ".*Enforce all checks"
+
+  notify-end:
+    name: default-workflow / Notify pipeline finished
+    needs: [build, enforce-all-checks]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    outputs:
+      notifications-thread-ts: ${{ steps.slack.outputs.notifications-thread-ts }}
+    steps:
+      - uses: phorus-group/slack-pipeline-notify-action@main
+        id: slack
+        with:
+          slack-token: ${{ secrets.SLACK_BOT_TOKEN }}
+          notifications-channel: "C0AMP6VM0EB"
+          status: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          releases-channel: ""
+          release: ${{ github.event_name == 'release' }}
+          release-url: ${{ github.event.release.html_url }}
 
   ci-assistant:
-    needs: [default-workflow]
+    needs: [notify-start, build, enforce-all-checks, notify-end]
     if: ${{ failure() }}
     uses: phorus-group/workflows/.github/workflows/ci-assistant.yml@main
     with:
       slack-failure-channel: "C0AMP6VM0EB"
-      slack-thread-ts: ${{ needs.default-workflow.outputs.slack-failure-thread-ts }}
+      slack-thread-ts: ${{ needs.notify-end.outputs.notifications-thread-ts || needs.notify-start.outputs.notifications-thread-ts }}
       admin-users: ${{ vars.CI_ASSISTANT_ADMIN_USERS }}
       banned-users: ${{ vars.CI_ASSISTANT_BANNED_USERS }}
       github-app-id: "3210197"
