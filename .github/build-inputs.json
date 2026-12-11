@@ -1,0 +1,7 @@
+{
+  "arch": "x86_64",
+  "toolchain": {
+    "url": "https://github.com/phorus-group/wine-macos-toolchain/releases/download/v2026.12.1-ea54f1c/toolchain-x86_64.json",
+    "sha256": "b418880f1e38ee7f046498ef251ce31c7e2b48bf2ad58dbb059701363f38930a"
+  }
+}
