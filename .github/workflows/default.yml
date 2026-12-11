@@ -18,7 +18,7 @@ jobs:
       brew-packages: bison pkg-config mingw-w64 molten-vk gnutls freetype sdl2
       configure-options: --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --without-x --without-wayland --disable-tests BISON=/usr/local/opt/bison/bin/bison
       disable-publish: true
-      slack-failure-channel: ${{ vars.SLACK_FAILURE_CHANNEL }}
+      slack-failure-channel: "C0AMP6VM0EB"
     secrets:
       slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
 
@@ -27,7 +27,7 @@ jobs:
     if: ${{ failure() }}
     uses: phorus-group/workflows/.github/workflows/ci-assistant.yml@main
     with:
-      slack-failure-channel: ${{ vars.SLACK_FAILURE_CHANNEL }}
+      slack-failure-channel: "C0AMP6VM0EB"
       slack-thread-ts: ${{ needs.default-workflow.outputs.slack-failure-thread-ts }}
       admin-users: ${{ vars.CI_ASSISTANT_ADMIN_USERS }}
       banned-users: ${{ vars.CI_ASSISTANT_BANNED_USERS }}
