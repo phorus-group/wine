@@ -12,6 +12,7 @@ Fork of upstream Wine with the CodeWeavers changes and Mac changes of its own.
 - [What the fork changes](#what-the-fork-changes)
 - [Branches](#branches)
 - [Building](#building)
+- [Releases](#releases)
 - [Sending a change upstream](#sending-a-change-upstream)
 - [Building and contributing](#building-and-contributing)
 
@@ -70,6 +71,18 @@ make -j$(sysctl -n hw.ncpu)
 
 On Apple silicon the build runs in an x86_64 shell, opened with `arch -x86_64 zsh`, with x86_64
 Homebrew packages.
+
+## Releases
+
+A release is named by the Wine version in `VERSION` and the CalVer of the day, such as
+`11.23-2026.12.1-<short sha>`. "Draft Release" in the Actions tab makes the draft on `main`, and
+publishing it runs "Release Build". That workflow builds the x86_64 Wine from the tag on an Intel
+runner and the arm64 Wine from the `arm64` branch, with the `engine-build` scripts of
+[phorus-group/tannin](https://github.com/phorus-group/tannin) and its build tools release, and
+uploads `wine-<tag>-x86_64.tar.xz`, `wine-<tag>-arm64.tar.xz` and `SHA256SUMS`. Each file has
+Wine's install tree in `stage`, the licence files of the source in `src` and the commit it was
+built from in `release.json`. Run by hand with a tag, "Release Build" builds only the files the
+release does not have yet.
 
 ## Sending a change upstream
 
