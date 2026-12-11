@@ -34,7 +34,7 @@ read -r -a extra <<< "${WINE_CONFIGURE_EXTRA:-}"
 hostlibs="$TOOLCHAIN/hostlibs"
 export PKG_CONFIG_PATH="$hostlibs/lib/pkgconfig"
 export CPPFLAGS="-I$hostlibs/include -I$TOOLCHAIN/moltenvk/include ${CPPFLAGS:-}"
-export LDFLAGS="-L$hostlibs/lib -L$TOOLCHAIN/moltenvk/lib ${LDFLAGS:-}"
+export LDFLAGS="-L$hostlibs/lib -Wl,-rpath,$hostlibs/lib -L$TOOLCHAIN/moltenvk/lib ${LDFLAGS:-}"
 export CFLAGS="${CFLAGS:--g -O2} -ffile-prefix-map=$HOME=/home"
 export CROSSCFLAGS="${CROSSCFLAGS:--g -O2} -ffile-prefix-map=$HOME=/home"
 bison_dir="$(brew --prefix bison)/bin"
@@ -57,6 +57,14 @@ rm -rf "$DESTDIR"
 make install DESTDIR="$DESTDIR"
 { grep -rl "$BUILD_DIR/\|$WINE_SRC/" "$DESTDIR/include" 2> /dev/null || true; } | while read -r file; do
   sed -i '' "s|$WINE_SRC/||g; s|$BUILD_DIR/||g" "$file"
+done
+find "$DESTDIR/bin" "$DESTDIR/lib" -type f ! -path "*-windows/*" | while read -r file; do
+  if grep -q "path $hostlibs/lib " < <(otool -l "$file" 2> /dev/null); then
+    install_name_tool -delete_rpath "$hostlibs/lib" "$file" 2> /dev/null
+    if [ "$ARCH" = arm64 ]; then
+      codesign -f -s - "$file"
+    fi
+  fi
 done
 if [ "$ARCH" = arm64 ]; then
   codesign -f -s - --entitlements "$scripts/arm64-entitlements.plist" "$DESTDIR/lib/wine/aarch64-unix/wine.app"
