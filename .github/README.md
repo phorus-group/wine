@@ -77,15 +77,17 @@ Homebrew packages.
 A release is named by the Wine version in `VERSION` and the CalVer of the day, such as
 `11.23-2026.12.1-<short sha>`. "Draft Release" in the Actions tab makes the draft on `main`, and
 publishing it runs "Release Build". That workflow builds Wine for the architecture that
-`.github/build-inputs.json` names, with `.github/scripts/build-macos.sh`, against the release file of
-[phorus-group/wine-macos-toolchain](https://github.com/phorus-group/wine-macos-toolchain) named there
-by URL and SHA-256. It uploads `wine-<tag>-<arch>.tar.xz` and `SHA256SUMS`. Each file has Wine's
-install tree in `stage`, the licence files of the source in `src` and the version, architecture and
-commit in `release.json`. Run by hand with a tag, and with a branch in `ref` for a draft whose tag
-does not exist yet, "Release Build" builds only a file the release does not have yet.
+`.github/build-inputs.json` names, with `.github/scripts/build-macos.sh`, against the release of
+[phorus-group/wine-macos-toolchain](https://github.com/phorus-group/wine-macos-toolchain) whose
+manifest `toolchain-<arch>.json` is named there by URL and SHA-256. `.github/scripts/fetch-input.sh`
+downloads each piece the manifest lists and unpacks them into one folder. It uploads
+`wine-<tag>-<arch>.tar.xz` and `SHA256SUMS`. Each file has Wine's install tree in `stage`, the
+licence files of the source in `src` and the version, architecture and commit in `release.json`. Run
+by hand with a tag, "Release Build" builds a draft from the commit the draft targets and a published
+release from its tag, and builds only a file the release does not have yet.
 
-The same build on a Mac, with the toolchain release file unpacked into `toolchain` and its
-`install.sh` run once:
+The same build on a Mac, with the toolchain pieces unpacked into `toolchain`, as
+`.github/scripts/fetch-input.sh toolchain toolchain` does, and its `install.sh` run once:
 
 ```bash
 TOOLCHAIN=$PWD/toolchain DESTDIR=$PWD/stage .github/scripts/build-macos.sh

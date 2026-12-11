@@ -6,14 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag of the release to build for"
+        description: "Tag of the release to build for. A draft builds its target commit"
         type: string
         required: true
-      ref:
-        description: "Branch or commit to build, for a draft release whose tag does not exist yet. Empty builds the tag"
-        type: string
-        required: false
-        default: ""
 
 jobs:
   notify-start:
@@ -39,12 +34,25 @@ jobs:
       arch: ${{ steps.arch.outputs.arch }}
       runs-on: ${{ steps.arch.outputs.runs-on }}
       present: ${{ steps.existing.outputs.present }}
+      ref: ${{ steps.release.outputs.ref }}
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
+      - name: Read the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets > "$RUNNER_TEMP/release.json"
+          ref="$TAG"
+          if [ "$(jq -r .isDraft "$RUNNER_TEMP/release.json")" = true ]; then
+            ref="$(jq -r .targetCommitish "$RUNNER_TEMP/release.json")"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || env.TAG }}
+          ref: ${{ steps.release.outputs.ref }}
           sparse-checkout: .github
 
       - name: Read the architecture
@@ -65,11 +73,10 @@ jobs:
       - name: Check for the release file
         id: existing
         env:
-          GH_TOKEN: ${{ github.token }}
           ARCH: ${{ steps.arch.outputs.arch }}
         run: |
           present=false
-          if grep -qx "wine-$TAG-$ARCH.tar.xz" < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); then
+          if grep -qx "wine-$TAG-$ARCH.tar.xz" < <(jq -r '.assets[].name' "$RUNNER_TEMP/release.json"); then
             present=true
           fi
           echo "present=$present" >> "$GITHUB_OUTPUT"
@@ -86,7 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || env.TAG }}
+          ref: ${{ needs.inputs.outputs.ref }}
 
       - name: Fetch the toolchain
         run: |

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Wine for macOS and installs it into $DESTDIR.
 #   ARCH       x86_64 for the i386 and x86_64 Wine, arm64 for the arm64ec, aarch64 and i386 Wine
-#   TOOLCHAIN  an unpacked release file of phorus-group/wine-macos-toolchain whose install.sh ran
+#   TOOLCHAIN  the unpacked pieces of a phorus-group/wine-macos-toolchain release, whose install.sh ran
 #   WINE_SRC   the Wine source, by default the checkout this script is in
 #   BUILD_DIR  the build tree, by default build/wine-$ARCH under the current folder
 #   DESTDIR    the install tree
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 ARCH="${ARCH:-x86_64}"
-TOOLCHAIN="${TOOLCHAIN:?TOOLCHAIN is the unpacked toolchain release file}"
+TOOLCHAIN="${TOOLCHAIN:?TOOLCHAIN is the unpacked toolchain release}"
 WINE_SRC="${WINE_SRC:-$(cd "$(dirname "$0")/../.." && pwd)}"
 BUILD_DIR="${BUILD_DIR:-$PWD/build/wine-$ARCH}"
 DESTDIR="${DESTDIR:?DESTDIR is the install tree}"
