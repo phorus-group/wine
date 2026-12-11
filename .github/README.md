@@ -41,8 +41,9 @@ Everything outside this list is upstream Wine. Each change is a commit with its 
 | When `TANNIN_ICON_FRAME` is `1`, the Dock icon of a Windows program gets a frame in the colours of the tannin icon | phorus group | The icon frame setting of the tannin app, to tell a Windows program from a Mac app in the Dock and the app switcher |
 | The Dock entry has the name of the Windows program | phorus group | The Dock and the app switcher show the program's name |
 
-The `arm64` branch has the same fork files on Mach9's arm64 Wine, and two phorus group commits
-that start Wine on 16K pages when `KUSER_SHARED_DATA` is above 4GB.
+The `arm64` branch has the same fork files on Mach9's arm64 Wine, and phorus group commits
+that start Wine on 16K pages when `KUSER_SHARED_DATA` is above 4GB, and one that switches the custom
+x18 ABI only when its state changes, so a loader that starts threads with it on does not trap.
 
 ## Branches
 
