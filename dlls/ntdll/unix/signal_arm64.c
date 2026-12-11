@@ -311,6 +311,21 @@ static void restore_fpu( const CONTEXT *context, ucontext_t *sigcontext )
 #endif
 }
 
+#ifdef __APPLE__
+/***********************************************************************
+ *           set_x18_abi
+ *
+ * os_set_custom_x18_abi_enabled() aborts when the state does not change, and a
+ * loader linked against an SDK older than macOS 26.5 starts its threads with
+ * the custom x18 ABI already on.
+ */
+void set_x18_abi( BOOL enable )
+{
+    if (os_custom_x18_abi_enabled() != !!enable) os_set_custom_x18_abi_enabled( enable );
+}
+#endif
+
+
 /***********************************************************************
  *           init_handler
  */
@@ -338,13 +353,13 @@ static inline void leave_handler( struct thread_data *data, ucontext_t *sigconte
     if (data && !is_inside_signal_stack( data, (void *)SP_sig(sigcontext )) &&
         !is_inside_syscall( data, SP_sig(sigcontext )))
     {
-        os_set_custom_x18_abi_enabled( true );
+        set_x18_abi( true );
     }
     else
     {
         /* Could be returning to PE or not: restore the x18 ABI state from when the signal was raised. */
         if ((uintptr_t)sigcontext->uc_link & 0x1)
-            os_set_custom_x18_abi_enabled( true );
+            set_x18_abi( true );
     }
     sigcontext->uc_link = (void *)((uintptr_t)sigcontext->uc_link & ~0x1);
 #endif
@@ -361,7 +376,7 @@ static inline void leave_handler( struct thread_data *data, ucontext_t *sigconte
 static inline void leave_handler_to_pe( ucontext_t *sigcontext )
 {
 #ifdef __APPLE__
-    os_set_custom_x18_abi_enabled( true );
+    set_x18_abi( true );
     sigcontext->uc_link = (void *)((uintptr_t)sigcontext->uc_link & ~0x1);
 #endif
 }
@@ -1033,7 +1048,7 @@ __ASM_GLOBAL_FUNC( call_user_mode_callback,
                    "mov x21, x3\n\t"
                    "mov x22, x4\n\t"
                    "mov x0, #1\n\t"
-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "bl " __ASM_NAME("set_x18_abi") "\n\t"
                    "mov x4,  x22\n\t"
                    "mov x3,  x21\n\t"
                    "mov x0,  x20\n\t"
@@ -1063,7 +1078,7 @@ __ASM_GLOBAL_FUNC( call_user_mode_callback,
 #ifdef __APPLE__
                    /* trace_usercall() calls into the system libraries */
                    "mov x0, xzr\n\t"
-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "bl " __ASM_NAME("set_x18_abi") "\n\t"
 #endif
                    "ldr x1, [x20]\n\t"            /* args */
                    "ldp w2, w0, [x20, #8]\n\t"    /* len, id */
@@ -1071,7 +1086,7 @@ __ASM_GLOBAL_FUNC( call_user_mode_callback,
                    "bl " __ASM_NAME("trace_usercall") "\n\t"
 #ifdef __APPLE__
                    "mov x0, #1\n\t"
-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "bl " __ASM_NAME("set_x18_abi") "\n\t"
 #endif
                    "mov x18, x19\n\t"             /* teb */
                    "mov x0, x20\n\t"              /* user_sp */
@@ -1939,7 +1954,7 @@ void signal_init_process( TEB *teb )
 void syscall_dispatcher_return_slowpath(void)
 {
 #ifdef __APPLE__
-    os_set_custom_x18_abi_enabled( false );
+    set_x18_abi( false );
 #endif
     raise( SIGUSR2 );
 }
@@ -2114,7 +2129,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "stp x6, x7, [sp, #0x30]\n\t"
                    "str x8,     [sp, #0x40]\n\t"
                    "mov x0, xzr\n\t"
-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "bl " __ASM_NAME("set_x18_abi") "\n\t"
                    "ldp x2, x3, [sp, #0x10]\n\t"
                    "ldp x4, x5, [sp, #0x20]\n\t"
                    "ldp x6, x7, [sp, #0x30]\n\t"
@@ -2150,7 +2165,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
 #ifdef __APPLE__
                    "mov x21, x0\n\t"
                    "mov x0, #1\n\t"
-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "bl " __ASM_NAME("set_x18_abi") "\n\t"
                    "mov x0, x21\n\t"
 #endif
                    __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_return_x18_on") ":\n\t"
@@ -2288,7 +2303,7 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                    "mov x20, x0\n\t"
                    "mov x21, x16\n\t"
                    "mov x0, xzr\n\t"
-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "bl " __ASM_NAME("set_x18_abi") "\n\t"
                    "mov x16, x21\n\t"
                    "mov x0,  x20\n\t"
 #endif
@@ -2296,7 +2311,7 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
 #ifdef __APPLE__
                    "mov x20, x0\n\t"
                    "mov x0, #1\n\t"
-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "bl " __ASM_NAME("set_x18_abi") "\n\t"
                    "mov x0,  x20\n\t"
 #endif
                    /* read after the x18 ABI is back on, so that the flags of a
