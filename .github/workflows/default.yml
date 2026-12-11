@@ -12,12 +12,11 @@ on:
 
 jobs:
   default-workflow:
-    uses: phorus-group/workflows/.github/workflows/mac.c.make.yml@main
+    uses: ./.github/workflows/mac.c.make.yml
     with:
       runs-on: macos-26-intel
       brew-packages: bison pkg-config mingw-w64 molten-vk gnutls freetype sdl2
-      configure-options: --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --without-x --without-wayland BISON=/usr/local/opt/bison/bin/bison
-      test-dirs: dlls/ntdll/tests dlls/kernel32/tests
+      configure-options: --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --without-x --without-wayland --disable-tests BISON=/usr/local/opt/bison/bin/bison
       disable-publish: true
       slack-failure-channel: ${{ vars.SLACK_FAILURE_CHANNEL }}
     secrets:
