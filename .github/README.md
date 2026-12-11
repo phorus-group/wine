@@ -76,21 +76,26 @@ Homebrew packages.
 
 A release is named by the Wine version in `VERSION` and the CalVer of the day, such as
 `11.23-2026.12.1-<short sha>`. "Draft Release" in the Actions tab makes the draft on `main`, and
-publishing it runs "Release Build". That workflow builds Wine for the architecture that
-`.github/build-inputs.json` names, with `.github/scripts/build-macos.sh`, against the release of
+publishing it runs "Release Build". That workflow builds Wine for each architecture that
+`.github/build-inputs.json` names, x86_64 on an Intel runner and arm64 on Apple silicon, with
+`.github/scripts/build-macos.sh`, against the release of
 [phorus-group/wine-macos-toolchain](https://github.com/phorus-group/wine-macos-toolchain) whose
 manifest `toolchain-<arch>.json` is named there by URL and SHA-256. `.github/scripts/fetch-input.sh`
-downloads each piece the manifest lists and unpacks them into one folder. It uploads
-`wine-<tag>-<arch>.tar.xz` and `SHA256SUMS`. Each file has Wine's install tree in `stage`, the
-licence files of the source in `src` and the version, architecture and commit in `release.json`. Run
-by hand with a tag, "Release Build" builds a draft from the commit the draft targets and a published
-release from its tag, and builds only a file the release does not have yet.
+downloads each piece the manifest lists and unpacks them into one folder. x86_64 is built from the
+release's commit and arm64 from the `arm64` branch commit in `commit` of its entry, so a newer
+`arm64` commit goes into a release through a commit on `main` that changes it. The workflow uploads
+`wine-<tag>-<arch>.tar.xz` for each architecture, `release.json` with the commit of each file, and
+`SHA256SUMS`. Each file has Wine's install tree in `stage`, the licence files of the source in `src`
+and the version, architecture and commit in `release.json`. Run by hand with a tag, "Release Build"
+builds a draft from the commit the draft targets and a published release from its tag, and builds
+only the files the release does not have yet.
 
 The same build on a Mac, with the toolchain pieces unpacked into `toolchain`, as
-`.github/scripts/fetch-input.sh toolchain toolchain` does, and its `install.sh` run once:
+`ARCH=<arch> .github/scripts/fetch-input.sh toolchain toolchain` does, and its `install.sh` run once,
+and for arm64 `WINE_SRC` set to a checkout of the `arm64` commit:
 
 ```bash
-TOOLCHAIN=$PWD/toolchain DESTDIR=$PWD/stage .github/scripts/build-macos.sh
+ARCH=<arch> TOOLCHAIN=$PWD/toolchain DESTDIR=$PWD/stage .github/scripts/build-macos.sh
 ```
 
 ## Sending a change upstream

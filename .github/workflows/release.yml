@@ -31,9 +31,7 @@ jobs:
     name: Read the build inputs
     runs-on: ubuntu-latest
     outputs:
-      arch: ${{ steps.arch.outputs.arch }}
-      runs-on: ${{ steps.arch.outputs.runs-on }}
-      present: ${{ steps.existing.outputs.present }}
+      builds: ${{ steps.arch.outputs.builds }}
       ref: ${{ steps.release.outputs.ref }}
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -55,45 +53,52 @@ jobs:
           ref: ${{ steps.release.outputs.ref }}
           sparse-checkout: .github
 
-      - name: Read the architecture
+      - name: Read the architectures without a release file
         id: arch
         run: |
-          arch="$(jq -r '.arch' .github/build-inputs.json)"
-          if [ "$arch" = x86_64 ]; then
-            runner=macos-26-intel
-          elif [ "$arch" = arm64 ]; then
-            runner=xcode-27
-          else
-            echo "::error::.github/build-inputs.json has arch '$arch', use x86_64 or arm64"
-            exit 1
-          fi
-          echo "arch=$arch" >> "$GITHUB_OUTPUT"
-          echo "runs-on=$runner" >> "$GITHUB_OUTPUT"
-
-      - name: Check for the release file
-        id: existing
-        env:
-          ARCH: ${{ steps.arch.outputs.arch }}
-        run: |
-          present=false
-          if grep -qx "wine-$TAG-$ARCH.tar.xz" < <(jq -r '.assets[].name' "$RUNNER_TEMP/release.json"); then
-            present=true
-          fi
-          echo "present=$present" >> "$GITHUB_OUTPUT"
+          builds='[]'
+          for arch in $(jq -r 'keys[]' .github/build-inputs.json); do
+            if [ "$arch" = x86_64 ]; then
+              runner=macos-26-intel
+            elif [ "$arch" = arm64 ]; then
+              runner=xcode-27
+            else
+              echo "::error::.github/build-inputs.json has arch '$arch', use x86_64 or arm64"
+              exit 1
+            fi
+            if grep -qx "wine-$TAG-$arch.tar.xz" < <(jq -r '.assets[].name' "$RUNNER_TEMP/release.json"); then
+              continue
+            fi
+            commit="$(jq -r --arg arch "$arch" '.[$arch].commit // empty' .github/build-inputs.json)"
+            builds="$(jq -c --arg arch "$arch" --arg runner "$runner" --arg commit "$commit" \
+              '. + [{arch: $arch, "runs-on": $runner, commit: $commit}]' <<< "$builds")"
+          done
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build ${{ needs.inputs.outputs.arch }}
+    name: Build ${{ matrix.arch }}
     needs: [inputs]
-    if: ${{ needs.inputs.outputs.present != 'true' }}
-    runs-on: ${{ needs.inputs.outputs.runs-on }}
+    if: ${{ needs.inputs.outputs.builds != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.inputs.outputs.builds) }}
+    runs-on: ${{ matrix.runs-on }}
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
-      ARCH: ${{ needs.inputs.outputs.arch }}
+      ARCH: ${{ matrix.arch }}
+      WINE_SRC: ${{ matrix.commit && format('{0}/wine-src', github.workspace) || github.workspace }}
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.inputs.outputs.ref }}
+
+      - uses: actions/checkout@v4
+        if: ${{ matrix.commit }}
+        with:
+          ref: ${{ matrix.commit }}
+          path: wine-src
 
       - name: Fetch the toolchain
         run: |
@@ -132,15 +137,18 @@ jobs:
           path: ${{ runner.temp }}/release
           merge-multiple: true
 
-      - name: Upload the files and their SHA-256
+      - name: Upload the files, their commits and their SHA-256
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ runner.temp }}/release
         run: |
           cd "$RELEASE"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'wine-*.tar.xz' --skip-existing || true
-          sha256sum -- wine-*.tar.xz > SHA256SUMS
-          gh release upload "$TAG" wine-*.tar.xz SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          for file in wine-*.tar.xz; do
+            tar -xJOf "$file" ./release.json | jq -c --arg file "$file" '{file: $file, arch, commit}'
+          done | jq -s --arg version "$TAG" '{version: $version, files: .}' > release.json
+          sha256sum -- wine-*.tar.xz release.json > SHA256SUMS
+          gh release upload "$TAG" wine-*.tar.xz release.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
 
   notify-end:
     name: Notify pipeline finished

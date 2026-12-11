@@ -43,6 +43,7 @@ jobs:
 
   build:
     name: default-workflow / build
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: macos-26-intel
     steps:
       - name: Checkout code
@@ -57,9 +58,34 @@ jobs:
           make-targets: ""
           artifact-name: make-build
 
+  check:
+    name: default-workflow / Check scripts and inputs
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check the scripts
+        run: shellcheck -x .github/scripts/*.sh
+
+      - name: Check the SHA-256 of each toolchain manifest
+        run: |
+          failed=0
+          for arch in $(jq -r 'keys[]' .github/build-inputs.json); do
+            url="$(jq -r --arg arch "$arch" '.[$arch].toolchain.url' .github/build-inputs.json)"
+            sha="$(jq -r --arg arch "$arch" '.[$arch].toolchain.sha256' .github/build-inputs.json)"
+            actual="$(curl -fsSL --retry 3 "$url" | sha256sum | cut -d' ' -f1)"
+            if [ "$actual" != "$sha" ]; then
+              echo "::error::$arch: SHA-256 of $url is $actual, build-inputs.json has $sha"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
   enforce-all-checks:
     name: default-workflow / Enforce all checks
-    needs: [build]
+    needs: [build, check]
     if: ${{ !failure() && !cancelled() && github.ref_name != github.event.repository.default_branch && github.event_name != 'release' }}
     runs-on: ubuntu-latest
     permissions:
@@ -73,7 +99,7 @@ jobs:
 
   notify-end:
     name: default-workflow / Notify pipeline finished
-    needs: [build, enforce-all-checks]
+    needs: [build, check, enforce-all-checks]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     outputs:
@@ -90,7 +116,7 @@ jobs:
           release-url: ${{ github.event.release.html_url }}
 
   ci-assistant:
-    needs: [notify-start, build, enforce-all-checks, notify-end]
+    needs: [notify-start, build, check, enforce-all-checks, notify-end]
     if: ${{ failure() }}
     uses: phorus-group/workflows/.github/workflows/ci-assistant.yml@main
     with:
