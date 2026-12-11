@@ -9,6 +9,8 @@ on:
       - "**.md"
       - ".github/workflows/**"
       - ".github/CODEOWNERS"
+      - ".github/scripts/**"
+      - ".github/build-inputs.json"
       - "LICENSE"
     types: [opened, edited, synchronize]
   push:
@@ -18,6 +20,8 @@ on:
       - "**.md"
       - ".github/workflows/**"
       - ".github/CODEOWNERS"
+      - ".github/scripts/**"
+      - ".github/build-inputs.json"
       - "LICENSE"
 
 jobs:
