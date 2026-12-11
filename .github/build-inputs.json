@@ -1,7 +1,15 @@
 {
-  "arch": "x86_64",
-  "toolchain": {
-    "url": "https://github.com/phorus-group/wine-macos-toolchain/releases/download/v2026.12.1-ea54f1c/toolchain-x86_64.json",
-    "sha256": "b418880f1e38ee7f046498ef251ce31c7e2b48bf2ad58dbb059701363f38930a"
+  "x86_64": {
+    "toolchain": {
+      "url": "https://github.com/phorus-group/wine-macos-toolchain/releases/download/v2026.12.1-ea54f1c/toolchain-x86_64.json",
+      "sha256": "b418880f1e38ee7f046498ef251ce31c7e2b48bf2ad58dbb059701363f38930a"
+    }
+  },
+  "arm64": {
+    "commit": "f36b0c1bea70ed35982c47b6e1df0344dc051049",
+    "toolchain": {
+      "url": "https://github.com/phorus-group/wine-macos-toolchain/releases/download/v2026.12.1-ea54f1c/toolchain-arm64.json",
+      "sha256": "9ed2fd73825f89601a8cd5f2370c36cc4b0b2b132406cce5ee79e4f87644a17b"
+    }
   }
 }
