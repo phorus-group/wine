@@ -7859,6 +7859,15 @@ UINT ACTION_PerformAction(MSIPACKAGE *package, const WCHAR *action)
             Sleep(5000);
         }
     }
+    /* CrossOver Hack #18329 for Office 365. Always install osppc.dll. */
+    {
+        static const WCHAR setusespp[] = L"SetUSE_SPP_OVER_OSPP";
+        if (!wcsicmp(action, setusespp))
+        {
+            FIXME("HACK: Skipping SetUSE_SPP_OVER_OSPP action.\n");
+            return ERROR_SUCCESS;
+        }
+    }
 
     package->action_progress_increment = 0;
     rc = ACTION_HandleStandardAction(package, action);
