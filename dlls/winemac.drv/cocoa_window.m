@@ -2512,7 +2512,13 @@ static inline BOOL stage_manager_enabled(void)
     - (BOOL) presentsVisibleContent
     {
         if (NSWidth(self.frame) > 0 && NSHeight(self.frame) > 0 && ![self isEmptyShaped])
+        {
+            /* CW HACK 24152 */
+            if (macdrv_running_image_is("EpicGamesLauncher.exe") && [self isExcludedFromWindowsMenu])
+                return NO;
+
             return YES;
+        }
 
         for (WineWindow *child in self.childWindows)
         {
