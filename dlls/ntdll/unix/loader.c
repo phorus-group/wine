@@ -2500,6 +2500,17 @@ static void load_compatdb(void)
     free( name );
 }
 
+BOOL simulate_writecopy;  /* CW Hack 22996 */
+
+static void hacks_init(void)
+{
+    const char *env_str;
+
+    env_str = getenv("WINE_SIMULATE_WRITECOPY");
+    if (env_str) simulate_writecopy = atoi(env_str);
+}
+
+
 /***********************************************************************
  *           start_main_thread
  */
@@ -2522,6 +2533,7 @@ static void start_main_thread(void)
     load_wow64_ntdll( main_image_info.Machine );
     load_apiset_dll();
     load_compatdb();
+    hacks_init();
     /* compatdb.so may have forced large address awareness after
      * virtual_alloc_first_teb made the first decision. */
     virtual_recheck_large_address_space();
