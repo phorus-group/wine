@@ -538,6 +538,10 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
     HANDLE debug = 0;
     ULONG nt_flags = 0;
     NTSTATUS status;
+    /* CW Hack 24938 */
+    BOOL epic_launcher_hack = FALSE;
+    WCHAR winsta0_defaultW[] = L"winsta0\\Default";
+    WCHAR *orig_lpDesktop = NULL;
 
     /* Process the AppName and/or CmdLine to get module name and path */
 
@@ -558,6 +562,15 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
     {
         if (!(tidy_cmdline = get_file_name( cmd_line, name, ARRAY_SIZE(name) ))) return FALSE;
         app_name = name;
+    }
+
+    /* CW Hack 24938 */
+    if (cmd_line && wcsstr(cmd_line, L"EpicGamesLauncher.exe"))
+    {
+        FIXME("HACK: moving EpicGamesLauncher.exe to the default winstation\n");
+        epic_launcher_hack = TRUE;
+        orig_lpDesktop = startup_info->lpDesktop;
+        startup_info->lpDesktop = winsta0_defaultW;
     }
 
     /* Warn if unsupported features are used */
@@ -667,6 +680,9 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
     }
 
  done:
+    /* CW Hack 24938 */
+    if (epic_launcher_hack) startup_info->lpDesktop = orig_lpDesktop;
+
     RtlDestroyProcessParameters( params );
     if (tidy_cmdline != cmd_line) HeapFree( GetProcessHeap(), 0, tidy_cmdline );
     return set_ntstatus( status );
