@@ -7850,6 +7850,15 @@ UINT ACTION_PerformAction(MSIPACKAGE *package, const WCHAR *action)
             return ERROR_SUCCESS;
         }
     }
+    /* CrossOver Hack #16064 for Office 2010 installer. Sleep 5 seconds to avoid generating duplicate keys */
+    {
+        static const WCHAR arpwrite[] = {'A','r','p','W','r','i','t','e',0};
+        if (!wcscmp(action, arpwrite))
+        {
+            FIXME("HACK: Seeping 5 seconds\n");
+            Sleep(5000);
+        }
+    }
 
     package->action_progress_increment = 0;
     rc = ACTION_HandleStandardAction(package, action);
