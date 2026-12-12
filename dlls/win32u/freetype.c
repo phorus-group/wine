@@ -1004,6 +1004,31 @@ static struct unix_face *unix_face_create( const char *unix_name, void *data_ptr
         This = NULL;
     }
 
+    /* CROSSOVER HACK - bug 4862 */
+    {
+        static const WCHAR zenkaiW[] = {'A','R',' ','P','L',' ','Z','e','n','K','a','i',' ','U','n','i',0};
+        static const WCHAR samyakW[] = {'S','a','m','y','a','k',' ','O','r','i','y','a',0};
+        static const WCHAR symbolW[] = {'s','y','m','b','o','l',0};
+        if (This && (!wcscmp(This->family_name, zenkaiW) || !wcscmp(This->family_name, samyakW)))
+        {
+            /* These fonts (ukai.ttf, samyak-oriya.ttf) cause native gdiplus to crash */
+            TRACE("Skipping %s\n", debugstr_w(This->family_name));
+            free( This );
+            This = NULL;
+        }
+        /* Ignore Apple's Symbol font */
+        if (This && !wcsicmp( This->family_name, symbolW ) && This->scalable)
+        {
+            if(!(This->fs.fsCsb[0] & 0x80000000))
+            {
+                TRACE( "Skipping Apple's Symbol font\n" );
+                free( This );
+                This = NULL;
+                goto done;
+            }
+        }
+    }
+
 done:
     if (map_file) munmap( data_ptr, data_size );
     return This;
