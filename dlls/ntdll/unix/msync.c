@@ -900,8 +900,24 @@ void msync_init(void)
     }
 }
 
+/* An auto-reset event, its server-side twin and a mutex release exactly one
+ * waiter. Waking the rest buys them a trip through the scheduler to find the
+ * object already taken, so wake one and leave them asleep. */
+static inline uint32_t wake_flags( unsigned short msync_type )
+{
+    switch (msync_type)
+    {
+    case MSYNC_AUTO_EVENT:
+    case MSYNC_AUTO_SERVER:
+    case MSYNC_MUTEX:
+        return 0;
+    default:
+        return ULF_WAKE_ALL;
+    }
+}
+
 /* returns FALSE if nothing waited on the object */
-static inline BOOL signal_all( void *shm, unsigned int shm_idx )
+static inline BOOL signal_all( void *shm, unsigned int shm_idx, uint32_t flags )
 {
     mach_msg_header_t send_header;
     struct event *event_obj = (struct event *)shm;
@@ -909,7 +925,7 @@ static inline BOOL signal_all( void *shm, unsigned int shm_idx )
 
     if (__atomic_load_n( &event_obj->single_waiters, __ATOMIC_SEQ_CST ))
         ret = __ulock_wake( (is_event( shm ) ? UL_COMPARE_AND_WAIT64_SHARED : UL_COMPARE_AND_WAIT_SHARED) |
-                            ULF_WAKE_ALL | ULF_NO_ERRNO, shm, 0 );
+                            flags | ULF_NO_ERRNO, shm, 0 );
 
     if (!__atomic_load_n( &event_obj->multiple_waiters, __ATOMIC_SEQ_CST ))
         return ret != -ENOENT;
@@ -937,7 +953,7 @@ NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
 
     if (prev_count) *prev_count = current;
 
-    signal_all( (void *)semaphore, obj );
+    signal_all( (void *)semaphore, obj, wake_flags( semaphore->msync_type ));
     return STATUS_SUCCESS;
 }
 
@@ -957,7 +973,7 @@ NTSTATUS msync_set_event_obj( int obj, LONG *prev_state )
     LONG current;
 
     if (!(current = __atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST )))
-        signal_all( (void *)event, obj );
+        signal_all( (void *)event, obj, wake_flags( event->msync_type ));
 
     if (prev_state) *prev_state = current;
 
@@ -1011,7 +1027,7 @@ NTSTATUS msync_pulse_event_obj( int obj, LONG *prev_state )
             if (untaken) new++;
         } while (!__atomic_compare_exchange_n( &event->pulse, &pulse, new, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ));
 
-        if (!signal_all( (void *)event, obj ) && untaken)
+        if (!signal_all( (void *)event, obj, ULF_WAKE_ALL ) && untaken)
         {
             pulse = __atomic_load_n( &event->pulse, __ATOMIC_SEQ_CST );
             while ((pulse & PULSE_UNTAKEN) &&
@@ -1048,7 +1064,7 @@ NTSTATUS msync_release_mutex_obj( int obj, LONG *prev_count )
     if (!--mutex->count)
     {
         __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
-        signal_all( (void *)mutex, obj );
+        signal_all( (void *)mutex, obj, wake_flags( mutex->msync_type ));
     }
 
     return STATUS_SUCCESS;
@@ -1063,6 +1079,18 @@ NTSTATUS msync_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
     info->AbandonedState = (mutex->tid == ~0);
 
     return STATUS_SUCCESS;
+}
+
+static inline void wake_next_waiter( void *shm )
+{
+    int val = __atomic_load_n( (int *)shm, __ATOMIC_SEQ_CST );
+    struct event *obj = (struct event *)shm;
+
+    if (wake_flags( obj->msync_type )) return;
+    if (obj->msync_type == MSYNC_MUTEX ? (val && val != ~0) : !val) return;
+    if (!__atomic_load_n( &obj->single_waiters, __ATOMIC_SEQ_CST )) return;
+    __ulock_wake( (is_event( shm ) ? UL_COMPARE_AND_WAIT64_SHARED : UL_COMPARE_AND_WAIT_SHARED) |
+                  ULF_NO_ERRNO, shm, 0 );
 }
 
 static NTSTATUS do_single_wait( int obj, void *obj_shm, int alert_obj, void *alert_obj_shm,
@@ -1083,6 +1111,7 @@ static NTSTATUS do_single_wait( int obj, void *obj_shm, int alert_obj, void *ale
     else
     {
         status = msync_wait_single( obj, obj_shm, NULL, end, tid );
+        if (!status) wake_next_waiter( obj_shm );
     }
     return status;
 }
