@@ -573,6 +573,19 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
         startup_info->lpDesktop = winsta0_defaultW;
     }
 
+    /* CW Hack 24920, 24557 */
+    {
+        char sgi[64];
+
+        if (cmd_line && !wcsncmp( cmd_line, L"powershell", 10 )
+            && GetEnvironmentVariableA( "SteamGameId", sgi, sizeof(sgi) ) < sizeof(sgi) && !strcmp( sgi, "2767030" ))
+        {
+            FIXME("HACK: not starting powershell.exe.\n");
+            SetLastError( ERROR_FILE_NOT_FOUND );
+            return FALSE;
+        }
+    }
+
     /* Warn if unsupported features are used */
 
     if (flags & (IDLE_PRIORITY_CLASS | HIGH_PRIORITY_CLASS | REALTIME_PRIORITY_CLASS |
