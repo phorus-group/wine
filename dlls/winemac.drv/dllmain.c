@@ -52,6 +52,20 @@ static BOOL CALLBACK get_process_windows(HWND hwnd, LPARAM lp)
     struct quit_info *qi = (struct quit_info*)lp;
     DWORD pid;
 
+    /* CW Hack #26261 */
+    {
+        static const WCHAR chrome_statustraywindowW[] = {'C','h','r','o','m','e','_','S','t','a','t','u','s','T','r','a','y','W','i','n','d','o','w',0};
+        WCHAR buffer[sizeof(chrome_statustraywindowW) / sizeof(WCHAR)];
+        UNICODE_STRING name = { .Buffer = buffer, .MaximumLength = sizeof(chrome_statustraywindowW) };
+
+        if (NtUserGetClassName(hwnd, FALSE, &name) &&
+            !memcmp(chrome_statustraywindowW, buffer, sizeof(chrome_statustraywindowW)))
+        {
+            WARN("HACK: not sending session end messages to Chrome_StatusTrayWindow hwnd %p\n", hwnd);
+            return TRUE;
+        }
+    }
+
     NtUserGetWindowThread(hwnd, &pid);
     if (pid == GetCurrentProcessId())
     {
