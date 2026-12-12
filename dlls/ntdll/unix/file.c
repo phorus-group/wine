@@ -5897,6 +5897,15 @@ static BOOL is_quickenpatch(void)
 }
 
 
+/* CW HACK 14391 */
+NTSTATUS WINAPI __wine_rpc_NtReadFile( HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc, void *apc_user,
+                                IO_STATUS_BLOCK *io, void *buffer, ULONG length,
+                                LARGE_INTEGER *offset, ULONG *key )
+{
+    return NtReadFile( handle, event, apc, apc_user, io, buffer, length, offset, key );
+}
+
+
 /******************************************************************************
  *              NtReadFile   (NTDLL.@)
  */

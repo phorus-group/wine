@@ -955,3 +955,30 @@ NTSTATUS WINAPI wow64_NtWriteFileGather( UINT *args )
     put_iosb( io32, &io );
     return status;
 }
+
+
+/* CW HACK 14391 */
+/**********************************************************************
+ *           wow64___wine_rpc_NtReadFile
+ */
+extern typeof(NtReadFile) __wine_rpc_NtReadFile;
+NTSTATUS WINAPI wow64___wine_rpc_NtReadFile( UINT *args )
+{
+    HANDLE handle = get_handle( &args );
+    HANDLE event = get_handle( &args );
+    ULONG apc = get_ulong( &args );
+    ULONG apc_param = get_ulong( &args );
+    IO_STATUS_BLOCK32 *io32 = get_ptr( &args );
+    void *buffer = get_ptr( &args );
+    ULONG len = get_ulong( &args );
+    LARGE_INTEGER *offset = get_ptr( &args );
+    ULONG *key = get_ptr( &args );
+
+    IO_STATUS_BLOCK io;
+    NTSTATUS status;
+
+    status = __wine_rpc_NtReadFile( handle, event, apc_32to64( apc ), apc_param_32to64( apc, apc_param ),
+                             iosb_32to64( &io, io32 ), buffer, len, offset, key );
+    put_iosb( io32, &io );
+    return status;
+}
