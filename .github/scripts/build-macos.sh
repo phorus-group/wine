@@ -21,14 +21,15 @@ case "$ARCH" in
     ;;
   arm64)
     options=("--enable-archs=arm64ec,aarch64,i386" "--with-mingw=$TOOLCHAIN/llvm-mingw/bin/clang"
-      CODESIGN_IDENTITY=- PROVISIONING_PROFILE=)
+      CODESIGN_IDENTITY=- PROVISIONING_PROFILE=
+      ac_cv_lib_soname_EGL=libEGL.1.dylib)
     ;;
   *)
     echo "error: ARCH is $ARCH, use x86_64 or arm64" >&2
     exit 1
     ;;
 esac
-options+=(--without-x --without-wayland --disable-tests --with-vulkan)
+options+=(--without-x --without-wayland --without-ffmpeg --disable-tests --with-vulkan)
 read -r -a extra <<< "${WINE_CONFIGURE_EXTRA:-}"
 
 hostlibs="$TOOLCHAIN/hostlibs"
