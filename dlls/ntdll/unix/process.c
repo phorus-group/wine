@@ -406,6 +406,8 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int so
 {
     NTSTATUS status = STATUS_SUCCESS;
     int stdin_fd = -1, stdout_fd = -1;
+    char *image_path;
+    DWORD image_path_len;
     pid_t pid;
     char **argv;
 
@@ -443,10 +445,17 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int so
             }
             argv = build_argv( &params->CommandLine, 2 );
 
+            image_path_len = params->ImagePathName.Length / sizeof(WCHAR);
+            if ((image_path = malloc( image_path_len * 3 + 1 )))
+                image_path[ntdll_wcstoumbs( params->ImagePathName.Buffer, image_path_len, image_path,
+                                            image_path_len * 3, FALSE )] = 0;
+            else
+                image_path = argv[2];
+
 #ifdef __APPLE__
             app_link_unix_image = unix_name;
 #endif
-            exec_wineloader( argv, socketfd, pe_info, unix_name );
+            exec_wineloader( argv, socketfd, pe_info, image_path );
             _exit(1);
         }
 
