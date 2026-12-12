@@ -381,6 +381,59 @@ static UINT_PTR SHELL_ExecuteW(const WCHAR *lpCmd, WCHAR *env, BOOL shWait,
     return retval;
 }
 
+/*
+ * Helper function for ShellExecuteExA
+ * In order to prevent opening of particular extension types
+ */
+static BOOL verify_extension_permission(const WCHAR* ext)
+{
+    WCHAR buffer[MAX_PATH];
+    WCHAR *filename;
+    HKEY hkey,appkey;
+    int RC;
+    DWORD type,count;
+
+    if(!GetModuleFileNameW(0,buffer,MAX_PATH))
+        return TRUE;
+
+    filename = PathFindFileNameW(buffer);
+    /* @@ Wine registry key: HKCU\Software\Wine\AppDefaults\app.exe */
+    if (RegOpenKeyW( HKEY_CURRENT_USER, L"Software\\Wine\\AppDefaults", &hkey ))
+        return TRUE;
+
+    if (RegOpenKeyW( hkey, filename, &appkey )) appkey = 0;
+    RegCloseKey( hkey );
+
+    if (!appkey)
+        return TRUE;
+
+    RC = TRUE;
+    count = sizeof(buffer);
+    if (!RegQueryValueExW(appkey,L"DenyShellExecute",NULL,&type,(LPBYTE)buffer,&count))
+    {
+        WCHAR *s,*e;
+        int lext;
+
+        buffer[count / sizeof(WCHAR)] = 0;
+        ext++; /* Skip the '.' */
+        lext = wcslen(ext);
+        s=buffer;
+        while (*s) {
+            e = wcschr(s,';');
+            if (!e)
+                e = s + wcslen(s);
+            if ((e-s==lext) && (wcsnicmp(ext,s,lext)==0))
+            {
+                RC=FALSE;
+                break;
+            }
+            s=(*e?e+1:e);
+        }
+    }
+    RegCloseKey(appkey);
+    return RC;
+}
+
 
 /***********************************************************************
  *           SHELL_BuildEnvW	[Internal]
@@ -711,6 +764,8 @@ static UINT SHELL_FindExecutable(LPCWSTR lpPath, LPCWSTR lpFile, LPCWSTR lpVerb,
             WARN("Returning SE_ERR_NOASSOC\n");
             return SE_ERR_NOASSOC;
         }
+
+        if (!verify_extension_permission(extension)) return 31;  /* no association */
 
         /* Three places to check: */
         /* 1. win.ini, [windows], programs (NB no leading '.') */
