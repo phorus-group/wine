@@ -1561,6 +1561,46 @@ static HANDLE start_rundll32( const WCHAR *inf_path, const WCHAR *install, WORD 
     return pi.hProcess;
 }
 
+/* ---------------------------------------------------------------
+**   This function is a CrossOver HACK for 9411 / 8979.
+** --------------------------------------------------------------- */
+static char* setup_dll_overrides(void)
+{
+    /* See CXBT.pm for reference */
+    static char overrides[] = "WINEDLLOVERRIDES=shdocvw=b;*iexplore.exe=b;advpack=b;atl=b;oleaut32=b;rpcrt4=b";
+    char* old_dlloverrides, *ret = NULL;
+    HANDLE hFile;
+
+    /* Save the original dll overrides so we can restore them after running
+     * rundll32.
+     */
+    old_dlloverrides = getenv("WINEDLLOVERRIDES");
+    if (old_dlloverrides)
+    {
+        ret = HeapAlloc( GetProcessHeap(), 0, sizeof("WINEDLLOVERRIDES=") + strlen(old_dlloverrides));
+        strcpy(ret, "WINEDLLOVERRIDES=");
+        strcat(ret, old_dlloverrides);
+    }
+
+    /* Check whether shdocvw is usable */
+    hFile = CreateFileA("c:/windows/system32/shdocvw.dll", FILE_READ_DATA,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile != INVALID_HANDLE_VALUE)
+    {
+        char buf[0x40+20];
+        if (ReadFile(hFile, buf, sizeof(buf), NULL, NULL))
+        {
+            if (strncmp(buf+0x40, "Wine placeholder DLL", 20) != 0)
+                overrides[8] = 'd';
+        }
+        CloseHandle(hFile);
+    }
+    WINE_TRACE("for rundll32: %s\n", overrides);
+    putenv(overrides);
+    return ret;
+}
+
 static void install_root_pnp_devices(void)
 {
     static const struct
@@ -1676,6 +1716,7 @@ static void update_wineprefix( BOOL force )
     {
         HANDLE process;
         DWORD count = 0;
+        char* old_dlloverrides = setup_dll_overrides();
 
         if ((process = start_rundll32( inf_path, L"PreInstall", IMAGE_FILE_MACHINE_TARGET_HOST )))
         {
@@ -1704,6 +1745,11 @@ static void update_wineprefix( BOOL force )
         update_user_profile();
 
         TRACE( "wine: configuration in %s has been updated.\n", debugstr_w(prettyprint_configdir()) );
+        if (old_dlloverrides)
+        {
+            putenv(old_dlloverrides);
+            free(old_dlloverrides);
+        }
     }
 
 done:
