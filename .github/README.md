@@ -2,63 +2,30 @@
 
 [![GitHub license](https://img.shields.io/badge/license-LGPL%202.1%20or%20later-blue.svg?style=flat)](../COPYING.LIB)
 
-Fork of upstream Wine with the CodeWeavers changes, for the engine of
-[tannin](https://github.com/phorus-group/tannin).
+Fork of [Wine](https://gitlab.winehq.org/wine/wine) for macOS, with the CrossOver changes of
+CodeWeavers. Used by the engines of [Tannin](https://github.com/phorus-group/tannin).
 
 ---
 
 ## Table of contents
 
-- [What this fork is](#what-this-fork-is)
-- [What the fork changes](#what-the-fork-changes)
-- [Branches](#branches)
+- [Getting started](#getting-started)
 - [Building](#building)
-- [Sending a change upstream](#sending-a-change-upstream)
 - [Building and contributing](#building-and-contributing)
+- [Authors and acknowledgment](#authors-and-acknowledgment)
 
 ---
 
-## What this fork is
+## Getting started
 
-Upstream Wine from https://gitlab.winehq.org/wine/wine with its whole history, the changes of
-CodeWeavers' public CrossOver source archive, the commits of branch `wine1123` of
-`dappermint/winecx` with their authors, and phorus group's own commits. The root of the repository
-is Wine's tree. phorus group's files are this folder and `AGENTS.md`.
+Download the latest build from the [releases](https://github.com/phorus-group/wine/releases).
 
-The `dlls/lsteamclient` folder of `wine1123` is left out, because its `LICENSE` is Valve's
-Steamworks SDK licence.
-
-## What the fork changes
-
-Everything outside this list is upstream Wine. Each change is a commit with its author and date in
-`git log upstream..main`.
-
-| Change | Source | Why the tannin engine needs it |
-|---|---|---|
-| The Mac changes of CrossOver | CodeWeavers' public source archive, branch `codeweavers/<version>` | The base that the winecx commits below are made on |
-| Merges of Wine releases into the CrossOver tree, msync fixes in `ntdll` and `server`, D3DMetal surface fixes in `winemac.drv`, a Dock name and icon per executable, and `FlsGetValue2` in `kernelbase` for Unity games | Branch `wine1123` of `dappermint/winecx` | A newer Wine than the CrossOver archive, and games that need these fixes |
-| The engine runs from any folder as one bundle, and `compatdb.so` can set the DLL path, the load order, the DPI awareness and the large address awareness of each process | Mach9, branch `arm64-patched` of `athei/wine`, adapted to this tree | The per-game settings of `compatdb` in the tannin monorepo |
-| When `TANNIN_ICON_FRAME` is `1`, the Dock icon of a Windows program gets a frame in the colours of the tannin icon | phorus group | The icon frame setting of the tannin app, to tell a Windows program from a Mac app in the Dock and the app switcher |
-| The Dock entry has the name of the Windows program | phorus group | The Dock and the app switcher show the program's name |
-
-The `arm64` branch has the same fork files on Mach9's arm64 Wine, and phorus group commits
-that start Wine on 16K pages when `KUSER_SHARED_DATA` is above 4GB, and one that switches the custom
-x18 ABI only when its state changes, so a loader that starts threads with it on does not trap.
-
-## Branches
-
-| Branch | What it has |
+| Branch | Architecture |
 |---|---|
-| `upstream` | WineHQ's `master` |
-| `codeweavers/<version>` | `sources/wine` of CodeWeavers' archive of that version, one commit on the upstream release its `VERSION` names |
-| `main` | `upstream`, merged with the CodeWeavers changes, then the copied and own commits. The default branch. |
-| `merge/<upstream tag>` | One merge of an upstream release into `main`, merged by pull request |
+| `main` | Intel, and Apple silicon through Rosetta |
+| `arm64` | Apple silicon |
 
 ## Building
-
-The x86_64 engine, with i386 code for 32-bit programs, from the WineHQ wiki page
-[MacOS-Building](https://gitlab.winehq.org/wine/wine/-/wikis/MacOS-Building), with mingw-w64 gcc for
-the Windows half:
 
 ```bash
 brew install bison pkg-config mingw-w64 molten-vk gnutls freetype sdl2
@@ -67,14 +34,9 @@ mkdir build && cd build
 make -j$(sysctl -n hw.ncpu)
 ```
 
-On Apple silicon the build runs in an x86_64 shell, opened with `arch -x86_64 zsh`, with x86_64
-Homebrew packages. The options of the tannin engine are in `engine-build` of the tannin monorepo.
-
-## Sending a change upstream
-
-A fix that is not glue for the tannin product goes to WineHQ as a merge request, and stays in
-`main` whatever the reply. [conventions/04-sending-fixes-upstream.md](conventions/04-sending-fixes-upstream.md)
-has the steps.
+On Apple silicon, run it in an x86_64 shell (`arch -x86_64 zsh`) with x86_64 Homebrew packages. See
+[MacOS-Building](https://gitlab.winehq.org/wine/wine/-/wikis/MacOS-Building) in the Wine wiki for
+more options.
 
 ## Building and contributing
 
@@ -82,5 +44,6 @@ See [Contributing guidelines](CONTRIBUTING.md).
 
 ## Authors and acknowledgment
 
-Wine is written by the authors in [AUTHORS](../AUTHORS). The fork is maintained by the
-[Phorus Group](https://phorus.group) team.
+Wine is developed by its [authors](../AUTHORS), with changes from CodeWeavers,
+[winecx](https://github.com/dappermint/winecx) and [Mach9](https://github.com/athei/wine). The fork
+is maintained by the [Phorus Group](https://phorus.group) team.
