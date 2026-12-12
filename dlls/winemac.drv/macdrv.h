@@ -277,6 +277,7 @@ struct macdrv_client_surface
     struct client_surface   client;
     WineContentView        *cocoa_view;
     WineMetalSwapChain_id   metal_swapchain;
+    HWND                    remote_toplevel;   /* set when the metal swapchain is hosted by another process */
     RECT                    view_rect;          /* frame of cocoa_view, guarded by the window data lock */
     unsigned int            present_count;      /* number of presents, see macdrv_client_surface_present */
     bool                    presented;          /* has presented a frame */

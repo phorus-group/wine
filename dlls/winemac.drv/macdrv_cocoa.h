@@ -513,7 +513,8 @@ extern WineMetalView *macdrv_view_create_metal_view(WineContentView *view, MTLDe
 extern CAMetalLayer *macdrv_view_get_metal_layer(WineMetalView *view);
 extern void macdrv_view_release_metal_view(WineMetalView *view);
 extern WineMetalSwapChain_id macdrv_create_view_swapchain(WineContentView *view);
-extern WineMetalSwapChain_id macdrv_create_offscreen_swapchain(void* hwnd, CGRect bounds);
+extern WineMetalSwapChain_id macdrv_create_offscreen_swapchain(void* hwnd, CGRect bounds, const CGRect* container);
+extern void macdrv_swapchain_set_frame(WineMetalSwapChain_id swapchain, CGRect container, CGRect frame);
 extern CAMetalLayer *macdrv_swapchain_get_layer(WineMetalSwapChain_id swapchain);
 extern void macdrv_destroy_swapchain(WineMetalSwapChain_id swapchain);
 extern void macdrv_window_create_ca_layer_host_view(WineWindow *window, unsigned int context_id);

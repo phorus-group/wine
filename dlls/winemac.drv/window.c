@@ -1982,6 +1982,23 @@ static void update_client_overlays(void)
     for (i = 0; i < toplevels.count; i++) update_client_overlay(toplevels.hwnds[i], false);
 }
 
+/* Client rect of hwnd, and of its top level, both in the top level's client
+ * coordinates.  This is the space a hosted layer tree lives in. */
+static BOOL get_hosted_rects(HWND hwnd, HWND toplevel, RECT *container, RECT *frame)
+{
+    UINT dpi = NtUserGetWinMonitorDpi(hwnd, MDT_RAW_DPI);
+
+    if (!NtUserGetClientRect(toplevel, container, NtUserGetWinMonitorDpi(toplevel, MDT_RAW_DPI)))
+        return FALSE;
+    if (!NtUserGetClientRect(hwnd, frame, dpi)) return FALSE;
+    if (hwnd != toplevel) NtUserMapWindowPoints(hwnd, toplevel, (POINT *)frame, 2, dpi);
+
+    /* the window can still be unsized when a client first asks for a surface,
+     * and a zero-sized drawable has no area to render into */
+    if (IsRectEmpty(frame)) *frame = *container;
+    return !IsRectEmpty(container);
+}
+
 static void macdrv_client_surface_update(struct client_surface *client)
 {
     struct macdrv_client_surface *surface = impl_from_client_surface(client);
@@ -1991,6 +2008,18 @@ static void macdrv_client_surface_update(struct client_surface *client)
     bool moved;
 
     TRACE("%s\n", debugstr_client_surface(client));
+
+    if (surface->remote_toplevel)
+    {
+        RECT container, frame;
+
+        /* no superview resizes an offscreen tree, so track the window here;
+         * this runs on every present, on the thread doing it */
+        if (!get_hosted_rects(hwnd, surface->remote_toplevel, &container, &frame)) return;
+        macdrv_swapchain_set_frame(surface->metal_swapchain, cgrect_from_rect(container),
+                                   cgrect_from_rect(frame));
+        return;
+    }
 
     /* The client views of a toplevel's child windows share a superview, so
      * order them as their windows are ordered. Raising the view on every
@@ -2131,12 +2160,24 @@ bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_surface 
         if (toplevel != hwnd && (!NtUserGetWindowThread(hwnd, &pid) ||
                                  !NtUserGetWindowThread(toplevel, &toplevel_pid) || pid != toplevel_pid))
         {
-            FIXME("Metal swapchains for a child window of another process than its toplevel are not implemented\n");
-            return false;
+            RECT container, frame;
+            CGRect bounds;
+
+            /* The top level belongs to another process, so its Cocoa views are out
+             * of reach.  Render into an offscreen tree sized to the top level's
+             * client area, positioned at our rect within it, and have the owning
+             * process host the whole tree.  Chromium's gpu process renders into
+             * exactly such child windows, which is why steam's ui needs this. */
+            if (!get_hosted_rects(hwnd, toplevel, &container, &frame)) return false;
+
+            surface->remote_toplevel = toplevel;
+            bounds = cgrect_from_rect(container);
+            surface->metal_swapchain = macdrv_create_offscreen_swapchain(toplevel, cgrect_from_rect(frame), &bounds);
+            return surface->metal_swapchain != NULL;
         }
 
         if (!NtUserGetClientRect(hwnd, &rect, NtUserGetWinMonitorDpi(hwnd, MDT_RAW_DPI))) return false;
-        surface->metal_swapchain = macdrv_create_offscreen_swapchain(hwnd, cgrect_from_rect(rect));
+        surface->metal_swapchain = macdrv_create_offscreen_swapchain(hwnd, cgrect_from_rect(rect), NULL);
     }
 
     return surface->metal_swapchain != NULL;

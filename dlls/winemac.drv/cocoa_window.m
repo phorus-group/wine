@@ -4525,18 +4525,20 @@ void macdrv_view_release_metal_view(WineMetalView *view)
 {
     void* hwnd;
     id<MTLDevice> device;
+    CALayer* container_layer;
     CAMetalLayer* offscreen_layer;
     CAContext* remote_context;
     CAContextID context_id;
 }
 
-- (instancetype) initWithHwnd:(void*)hwnd bounds:(CGRect)bounds;
+- (instancetype) initWithHwnd:(void*)hwnd bounds:(CGRect)bounds container:(const CGRect*)container;
+- (void) setContainer:(CGRect)container frame:(CGRect)frame;
 
 @end
 
 @implementation WineCAContextSwapChain
 
-- (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds
+- (instancetype) initWithHwnd:(void*)newHwnd bounds:(CGRect)bounds container:(const CGRect*)container
 {
     self = [super init];
     if (!self) return nil;
@@ -4565,12 +4567,26 @@ void macdrv_view_release_metal_view(WineMetalView *view)
     [offscreen_layer setBounds:cgrect_mac_from_win(bounds)];
     [offscreen_layer setAnchorPoint:CGPointMake(0, 0)];
 
+    if (container && (container_layer = [[CALayer alloc] init]))
+    {
+        /* The hosting end takes its size from the layer tree we publish and
+         * ignores the frame it sets locally, so a window which only covers part
+         * of its top level has to be positioned here.  Wrap the drawable in a
+         * container the size of the top level's client area and place it at the
+         * child's offset; geometryFlipped keeps windows coordinates. */
+        container_layer.anchorPoint = CGPointMake(0, 0);
+        container_layer.position = CGPointMake(0, 0);
+        container_layer.geometryFlipped = YES;
+        [container_layer addSublayer:offscreen_layer];
+        [self setContainer:*container frame:bounds];
+    }
+
     /* Export the CAMetalLayer from the rendering process, then have the
      * target HWND's owner host it using CALayerHost. */
     OnMainThread(^{
         remote_context = [[CAContext contextWithCGSConnection:CGSMainConnectionID()
                                                       options:[NSDictionary dictionary]] retain];
-        [remote_context setLayer:offscreen_layer];
+        [remote_context setLayer:container_layer ? container_layer : offscreen_layer];
         context_id = [remote_context contextId];
     });
 
@@ -4584,6 +4600,28 @@ void macdrv_view_release_metal_view(WineMetalView *view)
     return self;
 }
 
+- (void) setContainer:(CGRect)container frame:(CGRect)frame
+{
+    CALayer* c = container_layer;
+    CAMetalLayer* o = offscreen_layer;
+
+    /* win32 rects are backing pixels in retina mode, layer geometry is points */
+    container = cgrect_mac_from_win(container);
+    frame = cgrect_mac_from_win(frame);
+
+    /* no implicit animation, a resize must land in one frame */
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    c.bounds = CGRectMake(0, 0, CGRectGetWidth(container), CGRectGetHeight(container));
+    o.anchorPoint = CGPointMake(0, 0);
+    o.bounds = CGRectMake(0, 0, CGRectGetWidth(frame), CGRectGetHeight(frame));
+    o.position = CGPointMake(CGRectGetMinX(frame), CGRectGetMinY(frame));
+    [CATransaction commit];
+    /* the presenting thread has no run loop, so nothing commits the implicit
+     * transaction this nests in unless it is flushed */
+    [CATransaction flush];
+}
+
 - (CAMetalLayer*) layer
 {
     return offscreen_layer;
@@ -4593,6 +4631,7 @@ void macdrv_view_release_metal_view(WineMetalView *view)
 {
     if (context_id) macdrv_release_remote_layer(hwnd, context_id);
     CAContext *context = remote_context;
+    CALayer *container = container_layer;
     CAMetalLayer *layer = offscreen_layer;
     id<MTLDevice> dev = device;
 
@@ -4600,6 +4639,7 @@ void macdrv_view_release_metal_view(WineMetalView *view)
         [context setLayer:nil];
         [context release];
         [layer release];
+        [container release];
         if (dev) macdrv_release_metal_device(dev);
     });
 
@@ -4616,11 +4656,11 @@ id<WineMetalSwapChain> macdrv_create_view_swapchain(WineContentView *view)
 }
 }
 
-id<WineMetalSwapChain> macdrv_create_offscreen_swapchain(void* hwnd, CGRect bounds)
+id<WineMetalSwapChain> macdrv_create_offscreen_swapchain(void* hwnd, CGRect bounds, const CGRect* container)
 {
 @autoreleasepool
 {
-    return [[WineCAContextSwapChain alloc] initWithHwnd:hwnd bounds:bounds];
+    return [[WineCAContextSwapChain alloc] initWithHwnd:hwnd bounds:bounds container:container];
 }
 }
 
@@ -4651,6 +4691,14 @@ void macdrv_window_create_ca_layer_host_view(WineWindow *window, unsigned int co
             [(WineContentView*)content_view addCALayerHostViewWithContextId:context_id];
     });
 }
+}
+
+void macdrv_swapchain_set_frame(id<WineMetalSwapChain> swapchain, CGRect container, CGRect frame)
+{
+    id chain = (id)swapchain;
+
+    if ([chain respondsToSelector:@selector(setContainer:frame:)])
+        [chain setContainer:container frame:frame];
 }
 
 void macdrv_window_release_ca_layer_host_view(WineWindow *window, unsigned int context_id)
