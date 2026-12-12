@@ -2039,6 +2039,15 @@ BOOL WINAPI OpenPrinter2W(LPWSTR name, HANDLE *printer,
         return FALSE;
     }
 
+    /* CrossOver hack for bug 21116 */
+    if (name && (!wcsncmp(name, L"progeCAD PDF Virtual Printer", 28) ||
+                !wcsncmp(name, L"progeCAD Image Virtual Printer", 30)))
+    {
+        TRACE("Crossover hack: Return error for %s printer\n", debugstr_w(name));
+        *printer = NULL;
+        return FALSE;
+    }
+
     /* Get the unique handle of the printer or Printserver */
     *printer = get_opened_printer_entry( name, defaults );
 
