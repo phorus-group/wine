@@ -358,6 +358,16 @@ static void ApplyHostDisplayName(void)
             NSString* title;
             NSMenuItem* item;
 
+            /* CW HACK 24141: Prevent dock icon creation for certain apps. */
+            if (macdrv_running_image_is("GOG Galaxy Notifications Renderer.exe"))
+            {
+                /* Try to honor the activation request regardless. */
+                if (activateIfTransformed)
+                    [self tryToActivateIgnoringOtherApps:YES];
+
+                return;
+            }
+
             if ([self runningSiblingWithPolicy:NSApplicationActivationPolicyRegular onScreen:NO])
             {
                 if ([NSApp activationPolicy] == NSApplicationActivationPolicyProhibited)
