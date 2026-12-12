@@ -686,7 +686,304 @@ char *get_alternate_wineloader( WORD machine )
 }
 
 
-static void preloader_exec( char **argv )
+#ifdef __APPLE__
+/* CW HACK 22144 */
+/* This is the same "exe path to display name" algorithm used in
+ * loader/main.c to determine the name used for the application menu (CW hack 13438).
+ *
+ * TODO: this could do something more complicated, like getting strings out of the
+ * version resource.
+ */
+static char *extract_exe_name(const char *exe_path)
+{
+    char *exe_name, *exe_path_copy, *p, *ret;
+    size_t exe_name_len;
+
+    exe_path_copy = strdup(exe_path);
+    exe_name = exe_path_copy;
+
+    if ((p = strrchr(exe_name, '\\'))) exe_name = p + 1;
+    if ((p = strrchr(exe_name, '/'))) exe_name = p + 1;
+    if (strspn(exe_name, "0123456789abcdefABCDEF") == 32 &&
+        exe_name[32] == '.')
+        exe_name += 33;
+    if ((p = strrchr(exe_name, '.')) && p != exe_name)
+        exe_name_len = p - exe_name;
+    else
+        exe_name_len = strlen(exe_name);
+
+    if (exe_name_len)
+        ret = strndup(exe_name, exe_name_len);
+    else
+        ret = NULL;
+
+    free(exe_path_copy);
+    return ret;
+}
+
+/* Returns a path to $TMPDIR/winetemp-<wineloader_inode>-<wineloader_size_in_bytes>-<wineloader_mtime_sec>-<-wineloader_mtime_nsec>
+ * The intention is that all links to the same wineloader will go in the same directory, and a different directory
+ * will be used if wineloader is updated or modified.
+ */
+static char *create_tempdir(const char *wineloader_path)
+{
+    char *str, *ntdll, *tempdir = malloc(MAX_PATH);
+    struct stat st;
+    size_t n;
+
+    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, tempdir, MAX_PATH))
+        goto fail;
+
+    if (stat(wineloader_path, &st))
+        goto fail;
+
+    if (!asprintf(&str, "/winetemp-%llu-%llu-%lu-%lu/", st.st_ino, st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec))
+        goto fail;
+
+    n = strlcat(tempdir, str, MAX_PATH);
+    free(str);
+    if (n >= MAX_PATH)
+        goto fail;
+
+    /* mkdir may fail if the directory already exists but that's ok */
+    mkdir(tempdir, 0700);
+
+    ntdll = build_path( ntdll_dir, "ntdll.so" );
+    asprintf( &str, "%s/ntdll.so", tempdir );
+    symlink( ntdll, str );
+    free( str );
+    free( ntdll);
+    return tempdir;
+
+fail:
+    free(tempdir);
+    return NULL;
+}
+
+static char *create_preloader_link(const char *wineloader_path, const char *exe_name)
+{
+    struct stat st;
+    char *linkpath = create_tempdir(wineloader_path);
+
+    if (!linkpath)
+        return NULL;
+
+    if (strlcat(linkpath, exe_name, MAX_PATH) >= MAX_PATH)
+        goto fail;
+
+    /* If the link already exists, use it (if it's in this dir, it points to the right place). */
+    if (!stat(linkpath, &st))
+        return linkpath;
+
+    /* Try a hard link first, to avoid the little "alias" arrow that the Dock puts on the icon.
+     * But if that fails, fall back to a symlink.
+     */
+    if (!link(wineloader_path, linkpath) || !symlink(wineloader_path, linkpath))
+        return linkpath;
+
+fail:
+    free(linkpath);
+    return NULL;
+}
+
+/* The Dock labels a process with the file name of its executable and reads it
+ * when the process checks in, so the link has to carry the program's own name
+ * before exec.  It comes from the version resource like the Mac driver's menu
+ * name, and a helper whose name starts with its parent's takes the parent's.
+ */
+const char *app_link_unix_image = NULL;
+
+static BOOL pe_read( int fd, off_t off, void *buf, size_t size )
+{
+    return pread( fd, buf, size, off ) == (ssize_t)size;
+}
+
+static const BYTE *res_find_entry( const BYTE *res, DWORD res_size, DWORD dir, WORD id, BOOL first )
+{
+    const IMAGE_RESOURCE_DIRECTORY *d;
+    const IMAGE_RESOURCE_DIRECTORY_ENTRY *e;
+    unsigned int i, count;
+
+    if (dir + sizeof(*d) > res_size) return NULL;
+    d = (const IMAGE_RESOURCE_DIRECTORY *)(res + dir);
+    count = d->NumberOfNamedEntries + d->NumberOfIdEntries;
+    e = (const IMAGE_RESOURCE_DIRECTORY_ENTRY *)(d + 1);
+    if (dir + sizeof(*d) + count * sizeof(*e) > res_size) return NULL;
+    for (i = 0; i < count; i++)
+    {
+        if (!first && (e[i].NameIsString || e[i].Id != id)) continue;
+        return res + e[i].OffsetToDirectory;
+    }
+    return NULL;
+}
+
+static BOOL ver_block( const BYTE *p, const BYTE *end, const WCHAR **key, const BYTE **value,
+                       WORD *value_len, const BYTE **children, const BYTE **next )
+{
+    WORD len, i;
+
+    if (p + 6 > end) return FALSE;
+    len = *(const WORD *)p;
+    if (len < 6 || p + len > end) return FALSE;
+    *value_len = ((const WORD *)p)[1];
+    *key = (const WCHAR *)(p + 6);
+    for (i = 0; (const BYTE *)(*key + i) + 2 <= p + len && (*key)[i]; i++);
+    *value = (const BYTE *)(((UINT_PTR)(*key + i + 1) + 3) & ~(UINT_PTR)3);
+    *children = (const BYTE *)(((UINT_PTR)(*value + *value_len * (((const WORD *)p)[2] ? 2 : 1)) + 3) & ~(UINT_PTR)3);
+    *next = (const BYTE *)(((UINT_PTR)(p + len) + 3) & ~(UINT_PTR)3);
+    if (*children > p + len) *children = p + len;
+    return TRUE;
+}
+
+static BOOL key_is( const WCHAR *key, const char *str )
+{
+    while (*str && *key == (unsigned char)*str) { key++; str++; }
+    return !*str && !*key;
+}
+
+static const WCHAR *ver_find_string( const BYTE *ver, const BYTE *ver_end, const char *field )
+{
+    const WCHAR *key;
+    const BYTE *value, *children, *next, *sfi, *sfi_end, *table, *table_end, *str, *str_next;
+    WORD value_len;
+
+    if (!ver_block( ver, ver_end, &key, &value, &value_len, &children, &next )) return NULL;
+    for (sfi = children; ver_block( sfi, next, &key, &value, &value_len, &table, &sfi_end ); sfi = sfi_end)
+    {
+        if (!key_is( key, "StringFileInfo" )) continue;
+        for (; ver_block( table, sfi_end, &key, &value, &value_len, &str, &table_end ); table = table_end)
+        {
+            for (; ver_block( str, table_end, &key, &value, &value_len, &children, &str_next ); str = str_next)
+                if (value_len && key_is( key, field )) return (const WCHAR *)value;
+        }
+    }
+    return NULL;
+}
+
+static char *utf16_name( const WCHAR *str, const BYTE *end )
+{
+    char *ret = malloc( 512 ), *p = ret;
+
+    if (!ret) return NULL;
+    while ((const BYTE *)(str + 1) <= end && *str == ' ') str++;
+    for (; (const BYTE *)(str + 1) <= end && *str && p - ret < 500; str++)
+    {
+        unsigned int ch = *str;
+
+        if (ch >= 0xd800 && ch < 0xdc00 && (const BYTE *)(str + 2) <= end && str[1] >= 0xdc00 && str[1] < 0xe000)
+        {
+            ch = 0x10000 + ((ch - 0xd800) << 10) + (str[1] - 0xdc00);
+            str++;
+        }
+        if (ch == '/' || ch < ' ') ch = '_';
+        if (ch < 0x80) *p++ = ch;
+        else if (ch < 0x800) { *p++ = 0xc0 | (ch >> 6); *p++ = 0x80 | (ch & 0x3f); }
+        else if (ch < 0x10000) { *p++ = 0xe0 | (ch >> 12); *p++ = 0x80 | ((ch >> 6) & 0x3f); *p++ = 0x80 | (ch & 0x3f); }
+        else { *p++ = 0xf0 | (ch >> 18); *p++ = 0x80 | ((ch >> 12) & 0x3f); *p++ = 0x80 | ((ch >> 6) & 0x3f); *p++ = 0x80 | (ch & 0x3f); }
+    }
+    while (p > ret && p[-1] == ' ') p--;
+    *p = 0;
+    if (!ret[0] || ret[0] == '.') { free( ret ); return NULL; }
+    return ret;
+}
+
+static char *get_version_name( const char *unix_path )
+{
+    static const char *fields[] = { "FileDescription" };
+    IMAGE_DOS_HEADER dos;
+    IMAGE_FILE_HEADER fh;
+    IMAGE_SECTION_HEADER sec;
+    IMAGE_DATA_DIRECTORY dir;
+    WORD magic;
+    DWORD sig, res_off = 0, res_size = 0, res_rva = 0, i;
+    off_t pos;
+    const BYTE *level, *entry;
+    const IMAGE_RESOURCE_DATA_ENTRY *data;
+    BYTE *res = NULL;
+    char *ret = NULL;
+    int fd;
+
+    if (!unix_path || (fd = open( unix_path, O_RDONLY )) == -1) return NULL;
+    if (!pe_read( fd, 0, &dos, sizeof(dos) ) || dos.e_magic != IMAGE_DOS_SIGNATURE) goto done;
+    if (!pe_read( fd, dos.e_lfanew, &sig, sizeof(sig) ) || sig != IMAGE_NT_SIGNATURE) goto done;
+    pos = dos.e_lfanew + sizeof(sig);
+    if (!pe_read( fd, pos, &fh, sizeof(fh) )) goto done;
+    pos += sizeof(fh);
+    if (!pe_read( fd, pos, &magic, sizeof(magic) )) goto done;
+    if (magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC)
+        pos += offsetof( IMAGE_OPTIONAL_HEADER32, DataDirectory );
+    else if (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        pos += offsetof( IMAGE_OPTIONAL_HEADER64, DataDirectory );
+    else goto done;
+    if (!pe_read( fd, pos + IMAGE_DIRECTORY_ENTRY_RESOURCE * sizeof(dir), &dir, sizeof(dir) )) goto done;
+    if (!dir.VirtualAddress || !dir.Size) goto done;
+
+    pos = dos.e_lfanew + sizeof(sig) + sizeof(fh) + fh.SizeOfOptionalHeader;
+    for (i = 0; i < fh.NumberOfSections; i++, pos += sizeof(sec))
+    {
+        if (!pe_read( fd, pos, &sec, sizeof(sec) )) goto done;
+        if (dir.VirtualAddress >= sec.VirtualAddress &&
+            dir.VirtualAddress < sec.VirtualAddress + sec.SizeOfRawData)
+        {
+            res_rva = sec.VirtualAddress;
+            res_off = sec.PointerToRawData;
+            res_size = sec.SizeOfRawData;
+            break;
+        }
+    }
+    if (!res_size || res_size > 64 * 1024 * 1024 || !(res = malloc( res_size ))) goto done;
+    if (!pe_read( fd, res_off, res, res_size )) goto done;
+
+    if (!(level = res_find_entry( res, res_size, dir.VirtualAddress - res_rva, 16, FALSE ))) goto done;
+    if (!(entry = res_find_entry( res, res_size, level - res, 0, TRUE ))) goto done;
+    if (!(entry = res_find_entry( res, res_size, entry - res, 0, TRUE ))) goto done;
+    if (entry + sizeof(*data) > res + res_size) goto done;
+    data = (const IMAGE_RESOURCE_DATA_ENTRY *)entry;
+    if (data->OffsetToData < res_rva || data->OffsetToData - res_rva + data->Size > res_size) goto done;
+    level = res + data->OffsetToData - res_rva;
+    for (i = 0; i < ARRAY_SIZE(fields) && !ret; i++)
+    {
+        const WCHAR *str = ver_find_string( level, level + data->Size, fields[i] );
+        if (str) ret = utf16_name( str, level + data->Size );
+    }
+
+done:
+    free( res );
+    close( fd );
+    return ret;
+}
+
+static char *get_link_name( const char *image_path )
+{
+    const char *parent = getenv( "WINE_APP_LINK_NAME" );
+    char *name = get_version_name( app_link_unix_image ? app_link_unix_image : image_path );
+    size_t len;
+
+    if (!name) return extract_exe_name( image_path );
+    if (parent && (len = strlen( parent )) && !strncmp( name, parent, len ) && name[len] == ' ')
+        name[len] = 0;
+    return name;
+}
+
+static void replace_wineloader_path_with_link(char **wineloader_path, const char *image_path)
+{
+    char *app_name = get_link_name(image_path);
+    if (app_name)
+    {
+        char *link_path = create_preloader_link(*wineloader_path, app_name);
+        if (link_path)
+        {
+            free(*wineloader_path);
+            *wineloader_path = link_path;
+        }
+        setenv("WINE_APP_LINK_NAME", app_name, 1);
+        free(app_name);
+    }
+}
+#endif
+
+
+static void preloader_exec( char **argv, const char *image_path )
 {
 #ifdef HAVE_WINE_PRELOADER
     asprintf( &argv[0], "%s-preloader", argv[1] );
@@ -703,6 +1000,8 @@ static void preloader_exec( char **argv )
     free( argv[0] );
 #elif defined(__APPLE__) && defined(__aarch64__)
     posix_spawnattr_t attr;
+
+    replace_wineloader_path_with_link( &argv[1], image_path );
     posix_spawnattr_init( &attr );
     posix_spawnattr_setflags( &attr, POSIX_SPAWN_SETEXEC );
 #ifndef WINE_HIGH_USER_SHARED_DATA
@@ -715,16 +1014,16 @@ static void preloader_exec( char **argv )
 }
 
 /* exec the appropriate wine loader for the specified machine */
-static NTSTATUS loader_exec( char **argv, WORD machine )
+static NTSTATUS loader_exec( char **argv, WORD machine, const char *image_path )
 {
     static char noexec[] = "WINELOADERNOEXEC=1";
 
     putenv( noexec );
 
-    if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv );
+    if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv, image_path );
 
     argv[1] = strdup( wineloader );
-    preloader_exec( argv );
+    preloader_exec( argv, image_path );
     return STATUS_INVALID_IMAGE_FORMAT;
 }
 
@@ -734,7 +1033,8 @@ static NTSTATUS loader_exec( char **argv, WORD machine )
  *
  * argv[0] and argv[1] must be reserved for the preloader and loader respectively.
  */
-NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info )
+NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info,
+                          const char *image_path )
 {
     WORD machine = pe_info->machine;
     char preloader_reserve[64], socket_env[64];
@@ -754,7 +1054,7 @@ NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info 
         putenv( preloader_reserve );
     }
 
-    return loader_exec( argv, machine );
+    return loader_exec( argv, machine, image_path );
 }
 
 
@@ -2371,8 +2671,17 @@ static void reexec_loader( int argc, char *argv[], char *extra_arg )
 {
     WORD machine = current_machine;
     char **new_argv;
+    const char *image_path = argv[0];
 
     /* have to exec if we have a preloader, or an argument, or if we are the initial wrapper */
+#if defined(__APPLE__) && !defined(HAVE_WINE_PRELOADER)
+    if (!extra_arg && argc > 1)
+    {
+        pre_exec();
+        image_path = app_link_unix_image = argv[1];
+    }
+    else
+#endif
     if (!pre_exec() && !extra_arg && dlsym( RTLD_DEFAULT, "wine_main_preload_info" )) return;
 
     if (extra_arg)
@@ -2390,7 +2699,7 @@ static void reexec_loader( int argc, char *argv[], char *extra_arg )
     /* default to 32-bit loader to support 32-bit prefixes */
     if (machine == IMAGE_FILE_MACHINE_AMD64) machine = IMAGE_FILE_MACHINE_I386;
 
-    loader_exec( new_argv, machine );
+    loader_exec( new_argv, machine, image_path );
     fatal_error( "could not exec the wine loader\n" );
 }
 
