@@ -482,6 +482,7 @@ struct wined3d_settings
     unsigned int multisample_textures;
     unsigned int sample_count;
     unsigned int strict_shader_math;
+    unsigned int multiply_special;
     unsigned int max_sm_vs;
     unsigned int max_sm_hs;
     unsigned int max_sm_ds;
@@ -497,6 +498,13 @@ struct wined3d_settings
 };
 
 extern struct wined3d_settings wined3d_settings;
+
+struct cxgames_hacks
+{
+    BOOL safe_vs_consts;
+};
+
+extern struct cxgames_hacks cxgames_hacks;
 
 enum wined3d_shader_resource_type
 {
