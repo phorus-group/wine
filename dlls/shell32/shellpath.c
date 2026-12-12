@@ -2855,6 +2855,54 @@ done:
 }
 
 /******************************************************************************
+ * _SHCreateDesktopSymbolicLink  [Internal]
+ *
+ * Sets up a symbolic link for the 'Desktop' shell folder to point into the
+ * users home directory.
+ */
+static void _SHCreateDesktopSymbolicLink( const WCHAR *path )
+{
+    extern void CDECL wine_get_host_version( const char **sysname, const char **release );
+
+    /* CrossOver Hack 12791:
+     * Create the Desktop folder and put a link to the native one inside.
+     */
+    CreateDirectoryW( path, NULL );
+    {
+#       define szLinuxDesktop   L"/My Linux Desktop"
+#       define szMacDesktop     L"/My Mac Desktop"
+#       define szNativeDesktop  L"/My Native Desktop"
+#       define szAndroidDesktop L"/My Android Downloads"
+        static const WCHAR* szDesktops[] = {szAndroidDesktop, szLinuxDesktop, szMacDesktop,
+                                               szNativeDesktop, NULL};
+        const WCHAR* pszNativeDesktop;
+        int i;
+        const char *sysname;
+
+        wine_get_host_version( &sysname, NULL );
+        if (!strcmp( sysname, "Darwin" ))
+            pszNativeDesktop = szMacDesktop;
+        else
+            pszNativeDesktop = szLinuxDesktop; /* FIXME */
+
+        for (i=0; szDesktops[i]; i++)
+        {
+            WCHAR * pszDesktopLink = HeapAlloc(GetProcessHeap(), 0, (wcslen(path) + wcslen(szDesktops[i])+1)*sizeof(WCHAR));
+            wcscpy(pszDesktopLink, path);
+            wcscat(pszDesktopLink, szDesktops[i]);
+            /* Delete the other platforms' links */
+            DeleteFileW(pszDesktopLink);
+            if (wcscmp(szDesktops[i], pszNativeDesktop) != 0)
+                continue;
+
+            /* And create one for the current platform */
+            create_link( pszDesktopLink, "XDG_DESKTOP_DIR", "$HOME/Desktop" );
+            HeapFree(GetProcessHeap(), 0, pszDesktopLink);
+        }
+    }
+}
+
+/******************************************************************************
  * _SHCreateSymbolicLink  [Internal]
  *
  * Sets up a symbolic link for one of the special shell folders to point into
@@ -2872,6 +2920,11 @@ static void _SHCreateSymbolicLink(int nFolder, const WCHAR *path)
             create_link( path, "XDG_DOCUMENTS_DIR", "$HOME/Documents" );
             break;
         case CSIDL_DESKTOPDIRECTORY:
+            if (!getenv("CX_DIRECT_DESKTOP"))
+            {
+                _SHCreateDesktopSymbolicLink( path );
+                break;
+            }
             create_link( path, "XDG_DESKTOP_DIR", "$HOME/Desktop" );
             break;
         case CSIDL_MYPICTURES:
