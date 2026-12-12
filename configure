@@ -10841,6 +10841,12 @@ then :
 printf '%s\n' "#define STDC_HEADERS 1" >>confdefs.h
 
 fi
+ac_fn_c_check_header_compile "$LINENO" "IOKit/usb/IOUSBLib.h" "ac_cv_header_IOKit_usb_IOUSBLib_h" "$ac_includes_default"
+if test "x$ac_cv_header_IOKit_usb_IOUSBLib_h" = xyes
+then :
+  printf '%s\n' "#define HAVE_IOKIT_USB_IOUSBLIB_H 1" >>confdefs.h
+
+fi
 ac_fn_c_check_header_compile "$LINENO" "OpenCL/opencl.h" "ac_cv_header_OpenCL_opencl_h" "$ac_includes_default"
 if test "x$ac_cv_header_OpenCL_opencl_h" = xyes
 then :
@@ -12608,6 +12614,19 @@ fi
         OPENCL_LIBS="-framework OpenCL"
 
         ac_cv_func_clGetPlatformInfo=yes
+    fi
+    if test "$ac_cv_header_IOKit_usb_IOUSBLib_h" = "yes"
+    then
+        ac_save_LIBS="$LIBS"
+        LIBS="$LIBS $IOKIT_LIBS"
+        ac_fn_c_check_func "$LINENO" "IOServiceMatching" "ac_cv_func_IOServiceMatching"
+if test "x$ac_cv_func_IOServiceMatching" = xyes
+then :
+  printf '%s\n' "#define HAVE_IOSERVICEMATCHING 1" >>confdefs.h
+
+fi
+
+        LIBS="$ac_save_LIBS"
     fi
 
     UNIXLDFLAGS="-dynamiclib -install_name @rpath/\$(UNIXLIB) -Wl,-rpath,@loader_path\/"
