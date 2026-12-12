@@ -1053,6 +1053,8 @@ static BOOL is_hidden_file( const char *name )
     p = name + strlen( name );
     while (p > name && p[-1] == '/') p--;
     while (p > name && p[-1] != '/') p--;
+    /* CrossOver Hack for bug 15207 - hide files starting in ~$ */
+    if (p[0] == '~' && p[1] == '$') return TRUE;
     if (*p++ != '.') return FALSE;
     if (!*p || *p == '/') return FALSE;  /* "." directory */
     if (*p++ != '.') return TRUE;
