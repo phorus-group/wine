@@ -3042,16 +3042,28 @@ failed:
 static inline int get_dos_prefix_len( const UNICODE_STRING *name )
 {
     static const WCHAR dosdev_prefixW[] = {'\\','D','o','s','D','e','v','i','c','e','s','\\'};
+    static const WCHAR globalrootW[] = {'\\','?','?','\\','G','l','o','b','a','l','R','o','o','t'};
+    const WCHAR *prefix = name->Buffer;
+    USHORT length = name->Length;
+    int prefix_len = 0;
 
-    if (name->Length >= sizeof(nt_prefixW) &&
-        !memcmp( name->Buffer, nt_prefixW, sizeof(nt_prefixW) ))
-        return ARRAY_SIZE( nt_prefixW );
+    if (length >= sizeof(globalrootW) &&
+        !wcsnicmp( prefix, globalrootW, ARRAY_SIZE( globalrootW )))
+    {
+        prefix += ARRAY_SIZE( globalrootW );
+        prefix_len = ARRAY_SIZE( globalrootW );
+        length -= sizeof(globalrootW);
+    }
 
-    if (name->Length >= sizeof(dosdev_prefixW) &&
-        !wcsnicmp( name->Buffer, dosdev_prefixW, ARRAY_SIZE( dosdev_prefixW )))
-        return ARRAY_SIZE( dosdev_prefixW );
+    if (length >= sizeof(nt_prefixW) &&
+        !memcmp( prefix, nt_prefixW, sizeof(nt_prefixW) ))
+        return prefix_len + ARRAY_SIZE( nt_prefixW );
 
-    return 0;
+    if (length >= sizeof(dosdev_prefixW) &&
+        !wcsnicmp( prefix, dosdev_prefixW, ARRAY_SIZE( dosdev_prefixW )))
+        return prefix_len + ARRAY_SIZE( dosdev_prefixW );
+
+    return prefix_len ? ARRAY_SIZE( nt_prefixW ) : 0;
 }
 
 
