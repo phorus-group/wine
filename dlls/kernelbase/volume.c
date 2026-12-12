@@ -594,6 +594,21 @@ UINT WINAPI DECLSPEC_HOTPATCH GetDriveTypeW( LPCWSTR root )
     }
     else
     {
+        char type_hack[255];
+        DWORD e_ret = GetEnvironmentVariableA("CX_HACK_REMOTE_DRIVES", type_hack, 255);
+        if (e_ret > 0)
+        {
+            char drive;
+            if (root) drive = root[0];
+            else
+            {
+                WCHAR path[MAX_PATH];
+                GetCurrentDirectoryW( MAX_PATH, path );
+                drive = path[0];
+            }
+            if (strchr( type_hack, tolower(drive) )) return DRIVE_REMOTE;
+        }
+
         switch (info.DeviceType)
         {
         case FILE_DEVICE_CD_ROM_FILE_SYSTEM:  ret = DRIVE_CDROM; break;
