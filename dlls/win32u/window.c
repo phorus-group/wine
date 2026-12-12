@@ -5968,6 +5968,34 @@ HWND WINAPI NtUserCreateWindowEx( DWORD ex_style, UNICODE_STRING *class_name,
            ex_style, debugstr_us(class_name), debugstr_us(version), debugstr_us(window_name), style, x, y, cx, cy,
            parent, menu, class_instance, params, flags, instance, debugstr_w(class), ansi );
 
+    /* CW Hack 24557 */
+    if (parent && parent != HWND_MESSAGE)
+    {
+        static const WCHAR unrealwindowW[] = {'U','n','r','e','a','l','W','i','n','d','o','w',0};
+        static const WCHAR marvel_rivalsW[] = {'M','a','r','v','e','l',' ','R','i','v','a','l','s',0};
+        static const WCHAR ntunisdkcompactwindowclassW[] = {'N','t','U','n','i','S','D','K','C','o','m','p','a','c','t','W','i','n','d','o','w','C','l','a','s','s',0};
+        if (class_name && class_name->Buffer && class_name->Length &&
+            !wcsncmp( class_name->Buffer, ntunisdkcompactwindowclassW, class_name->Length / sizeof(WCHAR) ))
+        {
+            WCHAR parent_class[ARRAY_SIZE(unrealwindowW)] = { 0 };
+            UNICODE_STRING class_str = { .MaximumLength = sizeof(unrealwindowW), .Buffer = parent_class };
+            if (NtUserGetClassName( parent, FALSE, &class_str ) &&
+                !wcscmp( parent_class, unrealwindowW ))
+            {
+                /* The actual title has spaces at the end, so make sure to do a
+                   wcsncmp here. */
+                WCHAR parent_title[ARRAY_SIZE(marvel_rivalsW)] = { 0 };
+                if (NtUserInternalGetWindowText( parent, parent_title, ARRAY_SIZE(marvel_rivalsW) ) &&
+                    !wcsncmp( parent_title, marvel_rivalsW, ARRAY_SIZE(marvel_rivalsW) - 1 ))
+                {
+                    FIXME("HACK: promoting Marvel Rivals login to an owned window\n");
+                    style &= ~WS_CHILD;
+                    style |= WS_POPUP;
+                }
+            }
+        }
+    }
+
     cs.lpCreateParams = params;
     cs.hInstance  = instance ? instance : class_instance;
     cs.hMenu      = menu;
