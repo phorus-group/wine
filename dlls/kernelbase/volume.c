@@ -187,6 +187,24 @@ BOOL WINAPI DECLSPEC_HOTPATCH GetVolumeInformationW( LPCWSTR root, LPWSTR label,
 
     if (!set_ntstatus( status )) goto done;
 
+    /* CrossOver hack 5870 */
+    if (GetEnvironmentVariableA("CX_HACK_FILESYSTEM_TYPE",NULL,0) > 0)
+    {
+        WCHAR buffer[8];
+
+        if ((ret = GetVolumeInformationByHandleW( handle, label, label_len, serial, filename_len, flags, buffer, 8 )))
+        {
+            if (!wcscmp( buffer, L"NTFS" ))
+            {
+                wcscpy( buffer, L"UNIXFS" );
+                if (flags) *flags = FILE_CASE_PRESERVED_NAMES;
+            }
+            if (fsname) lstrcpynW( fsname, buffer, fsname_len );
+        }
+        NtClose( handle );
+        goto done;
+    }
+
     ret = GetVolumeInformationByHandleW( handle, label, label_len, serial, filename_len, flags,
                                          fsname, fsname_len );
     NtClose( handle );
