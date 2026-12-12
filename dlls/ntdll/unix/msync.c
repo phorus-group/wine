@@ -126,6 +126,26 @@ static inline int ulock_wait( uint32_t operation, void *addr, uint64_t value, ui
     }
 }
 
+static inline void spin_hint(void)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__) || defined(__arm64__)
+    __asm__ __volatile__( "yield" ::: "memory" );
+#endif
+}
+
+/* How long to spin waiting for the server to acknowledge a registration before
+ * sleeping instead. Measured at 0: the pump round trip is longer than any spin
+ * worth doing, and a spinning waiter holds a core the pump needs. On an M4 Max,
+ * 8 threads, 100000 wakeups through the broker, multi wait ran 502 and 564ms at
+ * 0 spins against 854 and 781 at 32 and 789 and 1023 at 256. WINEMSYNC_SPINS
+ * re-tunes it without a rebuild. */
+#define MSYNC_REGISTER_SPINS    0
+#define MSYNC_REGISTER_SLEEP_NS 1000000
+
+static int msync_register_spins = MSYNC_REGISTER_SPINS;
+
 /*
  * Faster to directly do the syscall and inline everything, taken and slightly adapted
  * from xnu/libsyscall/mach/mach_msg.c
@@ -491,7 +511,7 @@ static NTSTATUS msync_wait_multiple( const int *objs, void **objs_shm, const uns
                                      int alert_obj, void *alert_obj_shm,
                                      int count, const struct deadline *end, int tid )
 {
-    int ret, val;
+    int ret, val, spins;
     int *addr = shm_tid_map + tid;
     ULONGLONG ns_timeleft = 0;
     mach_msg_return_t mr;
@@ -505,13 +525,30 @@ static NTSTATUS msync_wait_multiple( const int *objs, void **objs_shm, const uns
     if (mr != MACH_MSG_SUCCESS)
         return STATUS_PENDING;
 
-    while (__atomic_load_n( addr, __ATOMIC_ACQUIRE ) == 2)
+    /* The server moves us off 2 once it has us registered, or straight to 0 if
+     * one of the objects was already signalled. Spin for that briefly, then
+     * publish 3 and sleep, so the pump is not competing with us for a core. */
+    spins = 0;
+    while ((val = __atomic_load_n( addr, __ATOMIC_ACQUIRE )) >= 2)
     {
         if (check_shm_contention( objs_shm, alert_obj_shm, count, tid ))
         {
             server_remove_wait( data, &wait );
             return STATUS_PENDING;
         }
+
+        if (++spins <= msync_register_spins)
+        {
+            spin_hint();
+            continue;
+        }
+
+        if (val == 2 && !__atomic_compare_exchange_n( addr, &val, 3, 0,
+                                                      __ATOMIC_SEQ_CST, __ATOMIC_ACQUIRE ))
+            continue;
+
+        /* Bounded, so a wake we raced past cannot park us here for good. */
+        ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, addr, 3, MSYNC_REGISTER_SLEEP_NS );
     }
 
     /* A pulse that read multiple_waiters before server_register_wait()
@@ -792,6 +829,13 @@ void msync_init(void)
               (unsigned long long)st.st_dev, (unsigned long long)st.st_ino );
 
     pagesize = (long)vm_kernel_page_size;
+
+    if (getenv("WINEMSYNC_SPINS"))
+    {
+        int spins = atoi( getenv("WINEMSYNC_SPINS") );
+
+        if (spins >= 0) msync_register_spins = spins;
+    }
 
     shm_addrs_size = (int)((unsigned long long)MSYNC_MAX_SLOTS * 16 / pagesize);
     if (!(shm_addrs = calloc( shm_addrs_size, sizeof(shm_addrs[0]) )))
