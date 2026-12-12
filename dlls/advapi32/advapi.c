@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdlib.h>
 
 #include "windef.h"
 #include "winbase.h"
@@ -81,6 +82,22 @@ BOOL WINAPI GetUserNameW( LPWSTR name, LPDWORD size )
     SID_NAME_USE name_use;
 
     TRACE("name %p, size %p.\n", name, size);
+
+    /* CrossOver Hack 12735, flipped to opt-in: a fixed username changes the
+     * DPAPI key, so blobs written by a stock wine prefix cannot be read back */
+    if (getenv( "CX_CONSISTENT_USERNAME" ))
+    {
+        buffer_size = ARRAY_SIZE( L"crossover" );
+        if (!name || *size < buffer_size)
+        {
+            *size = buffer_size;
+            SetLastError( ERROR_INSUFFICIENT_BUFFER );
+            return FALSE;
+        }
+        memcpy( name, L"crossover", buffer_size * sizeof(WCHAR) );
+        *size = buffer_size;
+        return TRUE;
+    }
 
     token_buffer_size = sizeof(token_buffer);
     if (!GetTokenInformation( GetCurrentThreadEffectiveToken(), TokenUser, token_user,
