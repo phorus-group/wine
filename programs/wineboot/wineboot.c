@@ -1535,6 +1535,20 @@ static HANDLE start_rundll32( const WCHAR *inf_path, const WCHAR *install, WORD 
     if (!(buffer = malloc( len * sizeof(WCHAR) ))) return 0;
     swprintf( buffer, len, L"%s setupapi,InstallHinfSection %s 128 %s", app, install, inf_path );
 
+    if (1)
+    {
+        /* CROSSOVER HACK bug 7736. Do prefix initialization in the root desktop. */
+        static WCHAR root[] = {'r','o','o','t',0};
+        HDESK desktop;
+
+        desktop = CreateDesktopW(root, NULL, NULL, 0, GENERIC_ALL, NULL);
+        if (desktop)
+        {
+            SetThreadDesktop(desktop);
+            CloseHandle(desktop);
+        }
+    }
+
     if (machine == IMAGE_FILE_MACHINE_TARGET_HOST)
         ret = create_native_process( app, buffer, FALSE, 0, NULL, &pi );
     else
