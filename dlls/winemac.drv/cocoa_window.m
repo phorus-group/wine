@@ -2099,14 +2099,7 @@ static inline BOOL stage_manager_enabled(void)
         if (NSWidth(self.frame) > 0 && NSHeight(self.frame) > 0 && ![self isEmptyShaped])
         {
             /* CW HACK 24152 */
-            static dispatch_once_t once;
-            static BOOL isEpicGamesLauncher;
-            dispatch_once(&once, ^{
-                NSString *exeName = [NSRunningApplication currentApplication].executableURL.lastPathComponent;
-                isEpicGamesLauncher = [exeName isEqualToString:@"EpicGamesLauncher.exe"];
-            });
-
-            if (isEpicGamesLauncher && [self isExcludedFromWindowsMenu])
+            if (macdrv_running_image_is("EpicGamesLauncher.exe") && [self isExcludedFromWindowsMenu])
                 return NO;
 
             return YES;

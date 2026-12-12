@@ -398,26 +398,13 @@ static void ApplyHostDisplayName(void)
             NSMenuItem* item;
 
             /* CW HACK 24141: Prevent dock icon creation for certain apps. */
+            if (macdrv_running_image_is("GOG Galaxy Notifications Renderer.exe"))
             {
-                static NSArray *blacklistedProcesses;
-                static dispatch_once_t onceToken;
-                NSString *exeName;
+                /* Try to honor the activation request regardless. */
+                if (activateIfTransformed)
+                    [self tryToActivateIgnoringOtherApps:YES];
 
-                dispatch_once(&onceToken, ^{
-                    blacklistedProcesses = [@[
-                        @"GOG Galaxy Notifications Renderer.exe",  /* Hack 24141 */
-                    ] retain];
-                });
-
-                exeName = [NSRunningApplication currentApplication].executableURL.lastPathComponent;
-                if ([blacklistedProcesses containsObject:exeName])
-                {
-                    /* Try to honor the activation request regardless. */
-                    if (activateIfTransformed)
-                        [self tryToActivateIgnoringOtherApps:YES];
-
-                    return;
-                }
+                return;
             }
 
             if ([self runningSiblingWithPolicy:NSApplicationActivationPolicyRegular onScreen:NO])
@@ -2291,7 +2278,7 @@ static void ApplyHostDisplayName(void)
     /* CW Hack 22310, 24199 */
     - (void) handleExternalQuitRequest:(NSNotification *)notification
     {
-        NSString *targetAUMID, *targetExeName, *ourExeName;
+        NSString *targetAUMID, *targetExeName;
         pid_t sourcePID;
         NSProcessInfo *ourProcess;
         NSString *ourConfigDir, *otherConfigDir, *ourPrefix, *otherPrefix;
@@ -2307,8 +2294,7 @@ static void ApplyHostDisplayName(void)
             return;
 
         targetExeName = notification.userInfo[WineExternalQuitNotificationExeNameKey];
-        ourExeName = [NSRunningApplication currentApplication].executableURL.lastPathComponent;;
-        if (targetExeName.length && ![ourExeName isEqualToString:targetExeName])
+        if (targetExeName.length && !macdrv_running_image_is([targetExeName UTF8String]))
             return;
 
         // AUMID or EXE name matches. Make sure it's from the same prefix.
@@ -2339,7 +2325,7 @@ static void ApplyHostDisplayName(void)
         static dispatch_once_t onceToken;
         NSDictionary *userInfo;
         NSProcessInfo *process;
-        NSString *wineConfigDir, *winePrefix, *ourExeName, *targetExeName = @"";
+        NSString *wineConfigDir, *winePrefix, *targetExeName = @"";
 
         /* temporarily only enabling this in certain apps that really need it */
         dispatch_once(&onceToken, ^{
@@ -2349,8 +2335,7 @@ static void ApplyHostDisplayName(void)
             ] retain];
         });
 
-        ourExeName = [NSRunningApplication currentApplication].executableURL.lastPathComponent;
-        if ([ourExeName isEqualToString:@"EpicGamesLauncher.exe"])
+        if (macdrv_running_image_is("EpicGamesLauncher.exe"))
         {
             /* CW Hack 24199: Quitting the Epic launcher should also quit the
                web helpers. */
