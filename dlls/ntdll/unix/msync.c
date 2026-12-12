@@ -222,7 +222,8 @@ struct semaphore
     int max;
     unsigned short msync_type;
     unsigned short refcount;
-    int multiple_waiters;
+    short multiple_waiters;   /* threads parked on their tid slot via the server */
+    short single_waiters;     /* threads parked on this object's own word */
 };
 C_ASSERT(sizeof(struct semaphore) == 16);
 
@@ -232,7 +233,8 @@ struct event
     unsigned int pulse;  /* see msync_pulse_event_obj() */
     unsigned short msync_type;
     unsigned short refcount;
-    int multiple_waiters;
+    short multiple_waiters;   /* threads parked on their tid slot via the server */
+    short single_waiters;     /* threads parked on this object's own word */
 };
 C_ASSERT(sizeof(struct event) == 16);
 
@@ -265,7 +267,8 @@ struct mutex
     int count;  /* recursion count */
     unsigned short msync_type;
     unsigned short refcount;
-    int multiple_waiters;
+    short multiple_waiters;   /* threads parked on their tid slot via the server */
+    short single_waiters;     /* threads parked on this object's own word */
 };
 C_ASSERT(sizeof(struct mutex) == 16);
 
@@ -436,9 +439,16 @@ static inline BOOL pulse_pending( void **objs_shm, const unsigned int *pulse_see
 static inline NTSTATUS msync_wait_single( int obj, void *obj_shm, const unsigned int *pulse_seen,
                                           const struct deadline *end, int tid )
 {
-    int ret, val = 0;
+    struct event *event_obj = (struct event *)obj_shm;
+    NTSTATUS status = STATUS_SUCCESS;
+    int ret = 0, val = 0;
     ULONGLONG ns_timeleft = 0;
     uint64_t word;
+
+    /* Publish before the last look at the value. A signal landing in that
+     * window either sees us and wakes, or has not happened yet, in which case
+     * ulock compares the value for us and does not put us to sleep. */
+    __atomic_add_fetch( &event_obj->single_waiters, 1, __ATOMIC_SEQ_CST );
 
     do
     {
@@ -447,9 +457,12 @@ static inline NTSTATUS msync_wait_single( int obj, void *obj_shm, const unsigned
             /* Wait on the signaled state and the pulse word together, so
              * that a pulse, which changes only the pulse word, ends the wait
              * as a set does. */
-            word = __atomic_load_n( (uint64_t *)obj_shm, __ATOMIC_ACQUIRE );
-            if ((int)word) return STATUS_PENDING;
-            if (pulse_seen && !same_pulse_count( word >> 32, *pulse_seen )) return STATUS_PENDING;
+            word = __atomic_load_n( (uint64_t *)obj_shm, __ATOMIC_SEQ_CST );
+            if ((int)word || (pulse_seen && !same_pulse_count( word >> 32, *pulse_seen )))
+            {
+                status = STATUS_PENDING;
+                break;
+            }
         }
         else
         {
@@ -460,14 +473,21 @@ static inline NTSTATUS msync_wait_single( int obj, void *obj_shm, const unsigned
                     val = tid;
             }
 
-            if (__atomic_load_n( (int *)obj_shm, __ATOMIC_ACQUIRE ) != val)
-                return STATUS_PENDING;
+            if (__atomic_load_n( (int *)obj_shm, __ATOMIC_SEQ_CST ) != val)
+            {
+                status = STATUS_PENDING;
+                break;
+            }
         }
 
         if (end)
         {
             ns_timeleft = update_timeout( end ) * 100;
-            if (!ns_timeleft) return STATUS_TIMEOUT;
+            if (!ns_timeleft)
+            {
+                status = STATUS_TIMEOUT;
+                break;
+            }
         }
         if (is_event( obj_shm ))
             ret = ulock_wait( UL_COMPARE_AND_WAIT64_SHARED | ULF_NO_ERRNO, obj_shm, word, ns_timeleft );
@@ -476,9 +496,12 @@ static inline NTSTATUS msync_wait_single( int obj, void *obj_shm, const unsigned
     } while (ret == -EINTR || ret == -EFAULT);
 
     if (ret == -ETIMEDOUT)
-        return STATUS_TIMEOUT;
+        status = STATUS_TIMEOUT;
 
-    return STATUS_SUCCESS;
+    if (__atomic_sub_fetch( &event_obj->single_waiters, 1, __ATOMIC_SEQ_CST ) < 0)
+        __atomic_store_n( &event_obj->single_waiters, 0, __ATOMIC_SEQ_CST );
+
+    return status;
 }
 
 static inline int check_shm_contention( void **objs_shm, void *alert_obj_shm, int count, int tid )
@@ -882,10 +905,11 @@ static inline BOOL signal_all( void *shm, unsigned int shm_idx )
 {
     mach_msg_header_t send_header;
     struct event *event_obj = (struct event *)shm;
-    int ret;
+    int ret = -ENOENT;
 
-    ret = __ulock_wake( (is_event( shm ) ? UL_COMPARE_AND_WAIT64_SHARED : UL_COMPARE_AND_WAIT_SHARED) |
-                        ULF_WAKE_ALL | ULF_NO_ERRNO, shm, 0 );
+    if (__atomic_load_n( &event_obj->single_waiters, __ATOMIC_SEQ_CST ))
+        ret = __ulock_wake( (is_event( shm ) ? UL_COMPARE_AND_WAIT64_SHARED : UL_COMPARE_AND_WAIT_SHARED) |
+                            ULF_WAKE_ALL | ULF_NO_ERRNO, shm, 0 );
 
     if (!__atomic_load_n( &event_obj->multiple_waiters, __ATOMIC_SEQ_CST ))
         return ret != -ENOENT;
