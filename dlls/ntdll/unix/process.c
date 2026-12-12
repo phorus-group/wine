@@ -452,6 +452,41 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int so
             else
                 image_path = argv[2];
 
+            /* CW Hack 24717: Promote specially prefixed PE variables into the Unix environment. */
+            {
+                static const WCHAR cx_unixW[] = {'_','_','C','X','_','U','N','I','X','_',0};
+                const WCHAR *ptr = params->Environment;
+                while (ptr && *ptr)
+                {
+                    if (!wcsncmp( ptr, cx_unixW, ARRAY_SIZE( cx_unixW ) - 1 ) &&
+                        ptr[ARRAY_SIZE( cx_unixW ) - 1] != '\0' &&
+                        ptr[ARRAY_SIZE( cx_unixW ) - 1] != '=')
+                    {
+                        const WCHAR *unprefixed_start = ptr + ARRAY_SIZE( cx_unixW ) - 1;
+                        DWORD unprefixed_len = wcslen( unprefixed_start );
+                        DWORD mb_len = unprefixed_len * 3 + 1;
+                        char *mb_str = malloc( mb_len );
+                        if (mb_str)
+                        {
+                            char *equals_sign;
+                            ntdll_wcstoumbs( unprefixed_start, unprefixed_len + 1, mb_str, mb_len, FALSE );
+                            equals_sign = strchr( mb_str, '=' );
+
+                            if (equals_sign && equals_sign[1] == '\0')
+                            {
+                                /* Empty value; unset. */
+                                *equals_sign = '\0';
+                                unsetenv( mb_str );
+                                free( mb_str );
+                            }
+                            else
+                                putenv( mb_str );
+                        }
+                    }
+                    ptr += wcslen(ptr) + 1;
+                }
+            }
+
 #ifdef __APPLE__
             app_link_unix_image = unix_name;
 #endif
