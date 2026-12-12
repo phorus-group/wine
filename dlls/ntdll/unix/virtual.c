@@ -2603,6 +2603,24 @@ static SIZE_T get_committed_size( struct file_view *view, void *base, size_t max
 }
 
 
+static void zero_partial_host_page( struct file_view *view, char *base, size_t size )
+{
+    char *page = ROUND_ADDR( base, host_page_mask );
+    BYTE vprot = get_host_page_vprot( page );
+
+    if (!size || !(vprot & VPROT_COMMITTED)) return;
+#ifdef WX_EXCLUSIVE_HOST
+    if (is_jit_view( view )) return;
+#endif
+    if (!(get_unix_prot( vprot ) & PROT_WRITE) && mprotect( page, host_page_size, PROT_READ | PROT_WRITE ))
+    {
+        ERR( "failed to clear %p-%p, error %s\n", base, base + size, strerror(errno) );
+        return;
+    }
+    memset( base, 0, size );
+}
+
+
 /***********************************************************************
  *           decommit_pages
  *
@@ -2621,7 +2639,12 @@ static NTSTATUS decommit_pages( struct file_view *view, char *base, size_t size 
     else host_end = ROUND_ADDR( base + size, host_page_mask );
 
     if (host_start < host_end) anon_mmap_fixed( host_start, host_end - host_start, PROT_NONE, 0 );
+    if (base < host_start) zero_partial_host_page( view, base, min( host_start, base + size ) - base );
+    if (host_start <= host_end && host_end < base + size)
+        zero_partial_host_page( view, host_end, base + size - host_end );
     reset_page_vprot( base, size );
+    if (base < host_start) mprotect_range( base, 1, 0, 0 );
+    if (host_start <= host_end && host_end < base + size) mprotect_range( host_end, 1, 0, 0 );
     if (host_start < host_end) kernel_writewatch_register_range( view, host_start, host_end - host_start );
     return STATUS_SUCCESS;
 }

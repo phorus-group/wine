@@ -270,9 +270,17 @@
          ".seh_endproc" :: "i" (id) )
 #elif defined __arm64ec_x64__
 # ifdef WINE_HIGH_USER_SHARED_DATA
-#  define __ASM_SYSCALL_TEST_USD ".byte 0x39,0xc0,0x66,0x0f,0x1f,0x44,0x00,0x00\n\t" /* 08: cmpl %eax,%eax; nopw */
+#  define __ASM_SYSCALL_X64_TAIL \
+                       ".byte 0x0f,0x05,0xc3\n\t" /* 08: syscall; ret */ \
+                       ".fill 13,1,0x90"
 # else
-#  define __ASM_SYSCALL_TEST_USD ".byte 0xf6,0x04,0x25,0x08,0x03,0xfe,0x7f,0x01\n\t" /* 08: testb $1,0x7ffe0308 */
+#  define __ASM_SYSCALL_X64_TAIL \
+                       ".byte 0xf6,0x04,0x25,0x08,0x03,0xfe,0x7f,0x01\n\t" /* 08: testb $1,0x7ffe0308 */ \
+                       ".byte 0x75,0x03\n\t"      /* 10: jne 15 */ \
+                       ".byte 0x0f,0x05\n\t"      /* 12: syscall */ \
+                       ".byte 0xc3\n\t"           /* 14: ret */ \
+                       ".byte 0xcd,0x2e\n\t"      /* 15: int $0x2e */ \
+                       ".byte 0xc3"               /* 17: ret */
 # endif
 # define __ASM_SYSCALL_FUNC(id,name) \
     __ASM_DEFINE_FUNC( "\"EXP+#" #name "\"", \
@@ -280,12 +288,7 @@
                        ".byte 0x4c,0x8b,0xd1\n\t" /* 00: movq %rcx,%r10 */ \
                        ".byte 0xb8\n\t"           /* 03: movl $i,%eax */ \
                        ".long (" #id ")\n\t"                            \
-                       __ASM_SYSCALL_TEST_USD \
-                       ".byte 0x75,0x03\n\t"      /* 10: jne 15 */ \
-                       ".byte 0x0f,0x05\n\t"      /* 12: syscall */ \
-                       ".byte 0xc3\n\t"           /* 14: ret */ \
-                       ".byte 0xcd,0x2e\n\t"      /* 15: int $0x2e */ \
-                       ".byte 0xc3" )             /* 17: ret */
+                       __ASM_SYSCALL_X64_TAIL )
 #elif defined __x86_64__
 /* Chromium depends on syscall thunks having the same form as on
  * Windows. For 64-bit systems the only viable form we can emulate is
