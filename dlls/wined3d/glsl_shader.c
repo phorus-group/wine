@@ -11330,10 +11330,15 @@ static void shader_glsl_init_context_state(struct wined3d_context *context)
 
 static unsigned int shader_glsl_get_shader_model(const struct wined3d_gl_info *gl_info)
 {
+    /* HACK 23019: Do not require EXT_shader_integer_mix.
+     * Apple's GL doesn't have it, and it's only for a hypothetical corner case.
+     *
+     * Don't bother actually removing the user, though, because any actual
+     * d3d10 application should go through the Vulkan renderer anyway. */
     BOOL shader_model_4 = gl_info->glsl_version >= MAKEDWORD_VERSION(1, 50)
             && gl_info->supported[ARB_SHADER_BIT_ENCODING]
             && gl_info->supported[ARB_TEXTURE_SWIZZLE]
-            && gl_info->supported[EXT_SHADER_INTEGER_MIX];
+            /* && gl_info->supported[EXT_SHADER_INTEGER_MIX] */;
 
     if (shader_model_4
             && gl_info->supported[ARB_COMPUTE_SHADER]
