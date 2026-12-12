@@ -102,6 +102,10 @@ enum {
 
     NSImage* applicationIcon;
 
+    /* CW Hack 22310, 24199 */
+    NSString *explicitAppUserModelID;
+    BOOL terminatingDueToExternalRequest;
+
     BOOL beenActive;
 
     NSMutableSet* windowsBeingDragged;
@@ -111,6 +115,7 @@ enum {
 @property (readonly, copy, nonatomic) NSEvent* lastFlagsChanged;
 @property (readonly, nonatomic) BOOL areDisplaysCaptured;
 @property (readonly, nonatomic) BOOL temporarilyIgnoreResignEventsForDialog;
+@property (nonatomic, copy) NSString *explicitAppUserModelID;  /* CW Hack 22310 */
 
 @property (readonly) BOOL clippingCursor;
 @property (nonatomic) NSTimeInterval lastSetCursorPositionTime;

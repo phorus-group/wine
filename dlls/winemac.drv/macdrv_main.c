@@ -65,6 +65,7 @@ pthread_key_t macdrv_thread_data_key = 0;
 UINT64 app_icon_callback = 0;
 WCHAR app_display_name[128];
 UINT64 app_quit_request_callback = 0;
+static WCHAR app_image_name[MAX_PATH];
 
 CFDictionaryRef localized_strings;
 
@@ -444,6 +445,32 @@ static void load_strings(struct localized_string *str)
 }
 
 
+static void init_app_image_name(void)
+{
+    const WCHAR *name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
+    const WCHAR *p;
+
+    if (!name) return;
+    if ((p = wcsrchr(name, '\\'))) name = p + 1;
+    if ((p = wcsrchr(name, '/'))) name = p + 1;
+    if (wcslen(name) < ARRAY_SIZE(app_image_name)) wcscpy(app_image_name, name);
+}
+
+bool macdrv_running_image_is(const char *exe_name)
+{
+    const WCHAR *name = app_image_name;
+
+    for (; *name && *exe_name; name++, exe_name++)
+    {
+        WCHAR left = *name, right = (unsigned char)*exe_name;
+
+        if (left >= 'A' && left <= 'Z') left += 'a' - 'A';
+        if (right >= 'A' && right <= 'Z') right += 'a' - 'A';
+        if (left != right) return false;
+    }
+    return !*name && !*exe_name;
+}
+
 /***********************************************************************
  *              macdrv_init
  */
@@ -457,6 +484,7 @@ static NTSTATUS macdrv_init(void *arg)
     app_quit_request_callback = params->app_quit_request_callback;
     memcpy(app_display_name, params->app_name, sizeof(app_display_name));
     app_display_name[ARRAY_SIZE(app_display_name) - 1] = 0;
+    init_app_image_name();
 
     status = SessionGetInfo(callerSecuritySession, NULL, &attributes);
     if (status != noErr || !(attributes & sessionHasGraphicAccess))
@@ -626,6 +654,25 @@ BOOL macdrv_SystemParametersInfo( UINT action, UINT int_param, void *ptr_param, 
     return FALSE;
 }
 
+/* CW Hack 22310 */
+NTSTATUS macdrv_SetCurrentProcessExplicitAppUserModelID(const WCHAR *aumid)
+{
+    if (!macdrv_set_current_process_explicit_app_user_model_id(aumid, lstrlenW(aumid)))
+        return STATUS_INVALID_PARAMETER;
+
+    return 0;
+}
+
+/* CW Hack 22310 */
+NTSTATUS macdrv_GetCurrentProcessExplicitAppUserModelID(WCHAR *buffer, INT size)
+{
+    if (!buffer) return STATUS_INVALID_PARAMETER;
+
+    if (!macdrv_get_current_process_explicit_app_user_model_id(buffer, size))
+        return STATUS_BUFFER_TOO_SMALL;
+
+    return 0;
+}
 
 static NTSTATUS macdrv_quit_result(void *arg)
 {

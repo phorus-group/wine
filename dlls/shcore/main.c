@@ -21,6 +21,8 @@
 
 #define COBJMACROS
 
+#include "ntstatus.h"
+#define WIN32_NO_STATUS
 #include "windef.h"
 #include "winbase.h"
 #include "wingdi.h"
@@ -41,6 +43,10 @@ WINE_DEFAULT_DEBUG_CHANNEL(shcore);
 
 static DWORD shcore_tls;
 static IUnknown *process_ref;
+
+/* CW Hack 22310 */
+extern NTSTATUS WINAPI __wine_get_current_process_explicit_app_user_model_id( WCHAR *buffer, INT size );
+extern NTSTATUS WINAPI __wine_set_current_process_explicit_app_user_model_id( const WCHAR *aumid );
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 {
@@ -275,6 +281,7 @@ HRESULT WINAPI SetCurrentProcessExplicitAppUserModelID(const WCHAR *appid)
     }
     else ret = E_OUTOFMEMORY;
     RtlReleasePebLock();
+    if (SUCCEEDED(ret)) __wine_set_current_process_explicit_app_user_model_id( appid );
     return ret;
 }
 

@@ -8226,6 +8226,18 @@ NTSTATUS WINAPI NtUserDisplayConfigGetDeviceInfo( DISPLAYCONFIG_DEVICE_INFO_HEAD
     }
 }
 
+NTSTATUS WINAPI __wine_get_current_process_explicit_app_user_model_id( WCHAR *buffer, INT size )
+{
+    /* CW Hack 22310 */
+    return user_driver->pGetCurrentProcessExplicitAppUserModelID( buffer, size );
+}
+
+NTSTATUS WINAPI __wine_set_current_process_explicit_app_user_model_id( const WCHAR *aumid )
+{
+    /* CW Hack 22310 */
+    return user_driver->pSetCurrentProcessExplicitAppUserModelID( aumid );
+}
+
 /******************************************************************************
  *           NtGdiDdDDIEnumAdapters2    (win32u.@)
  */

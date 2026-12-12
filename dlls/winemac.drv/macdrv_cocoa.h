@@ -200,8 +200,13 @@ extern void macdrv_set_application_icon(CFArrayRef images);
 extern void macdrv_set_application_name(CFStringRef name);
 extern void macdrv_quit_reply(int reply);
 extern bool macdrv_using_input_method(void);
+extern bool macdrv_running_image_is(const char *exe_name);
 extern void macdrv_set_mouse_capture_window(WineWindow *window);
 extern void macdrv_set_cocoa_retina_mode(bool new_mode);
+
+/* application model user IDs */
+extern int macdrv_set_current_process_explicit_app_user_model_id(const UniChar *aumid, size_t length);
+extern int macdrv_get_current_process_explicit_app_user_model_id(UniChar *buffer, size_t size);
 
 
 /* cursor */
