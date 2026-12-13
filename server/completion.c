@@ -217,8 +217,13 @@ static int completion_close_handle( struct object *obj, struct process *process,
         list_remove( &wait->wait_queue_entry );
         if (!wait->msg)
         {
+            struct thread *thread = (struct thread *)grab_object( wait->thread );
+
+            grab_object( wait );
             wake_up( &wait->obj, 0 );
-            cleanup_thread_completion( wait->thread );
+            cleanup_thread_completion( thread );
+            release_object( wait );
+            release_object( thread );
         }
     }
     signal_sync( completion->sync );
@@ -235,6 +240,7 @@ void cleanup_thread_completion( struct thread *thread )
         thread->completion_wait->handle = 0;
     }
     if (thread->completion_wait->completion) list_remove( &thread->completion_wait->wait_queue_entry );
+    thread->completion_wait->completion = NULL;
     release_object( &thread->completion_wait->obj );
     thread->completion_wait = NULL;
 }
@@ -265,6 +271,7 @@ void add_completion( struct completion *completion, apc_param_t ckey, apc_param_
 {
     struct comp_msg *msg = mem_alloc( sizeof( *msg ) );
     struct completion_wait *wait;
+    int removed;
 
     if (!msg)
         return;
@@ -276,10 +283,15 @@ void add_completion( struct completion *completion, apc_param_t ckey, apc_param_
 
     list_add_tail( &completion->queue, &msg->queue_entry );
     completion->depth++;
+restart:
     LIST_FOR_EACH_ENTRY( wait, &completion->wait_queue, struct completion_wait, wait_queue_entry )
     {
+        grab_object( wait );
         wake_up( &wait->obj, 1 );
+        removed = !wait->completion;
+        release_object( wait );
         if (list_empty( &completion->queue )) return;
+        if (removed) goto restart;
     }
     if (!list_empty( &completion->queue )) signal_sync( completion->sync );
 }
