@@ -1135,7 +1135,9 @@ static HRESULT WINAPI video_processor_ProcessOutput(IMFTransform *iface, DWORD f
         IMFSample_AddRef(output_sample);
     }
 
-    if (FAILED(hr = IMFSample_ConvertToContiguousBuffer(output_sample, &buffer)))
+    if ((hr = IMFSample_ConvertToContiguousBuffer(output_sample, &buffer)) == E_NOTIMPL)
+        hr = IMFSample_GetBufferByIndex(output_sample, 0, &buffer);
+    if (FAILED(hr))
         goto done;
     if (SUCCEEDED(hr = MFCreateLegacyMediaBufferOnMFMediaBuffer(output_sample, buffer, 0,
                           &dmo_output.pBuffer)))
