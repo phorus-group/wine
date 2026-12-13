@@ -4439,7 +4439,11 @@ void virtual_alloc_first_teb(void)
 
     status = map_view( &view, NULL, 16 * teb_block_size, 0, VPROT_READ | VPROT_WRITE,
                        0, user_space_wow_limit & ~granularity_mask, 0 );
-    assert( !status );
+    if (status)
+    {
+        ERR( "wine: failed to map the first TEB below %p: %08x\n", (void *)user_space_wow_limit, status );
+        exit(1);
+    }
     teb_block = view->base;
     teb_block_pos = 14;
     ptr = (char *)teb_block + 14 * teb_block_size;
