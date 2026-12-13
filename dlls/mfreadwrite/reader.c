@@ -2152,6 +2152,20 @@ static HRESULT set_default_video_attributes(struct source_reader *reader, IMFMed
     return hr;
 }
 
+static HRESULT set_converted_video_attributes(struct source_reader *reader, IMFMediaType *output_type, IMFMediaType *input_type)
+{
+    GUID major, input_subtype, output_subtype;
+    BOOL compressed;
+
+    if (FAILED(IMFMediaType_GetMajorType(input_type, &major)) || !IsEqualGUID(&major, &MFMediaType_Video)
+            || FAILED(IMFMediaType_IsCompressedFormat(input_type, &compressed)) || compressed
+            || FAILED(IMFMediaType_GetGUID(input_type, &MF_MT_SUBTYPE, &input_subtype))
+            || FAILED(IMFMediaType_GetGUID(output_type, &MF_MT_SUBTYPE, &output_subtype))
+            || IsEqualGUID(&input_subtype, &output_subtype))
+        return S_OK;
+    return set_default_video_attributes(reader, output_type);
+}
+
 static HRESULT apply_pixel_aspect_ratio(IMFMediaType *dst_type, IMFMediaType *src_type)
 {
     UINT64 dst_frame_size;
@@ -2278,6 +2292,7 @@ static HRESULT source_reader_create_transform(struct source_reader *reader, BOOL
 
                 if (SUCCEEDED(hr) && (!enable_advanced || SUCCEEDED(hr = apply_pixel_aspect_ratio(output_type_copy, media_type)))
                         && (SUCCEEDED(hr = update_media_type(output_type_copy, media_type, enable_advanced)))
+                        && (enable_advanced || SUCCEEDED(hr = set_converted_video_attributes(reader, output_type_copy, media_type)))
                         && FAILED(hr = IMFTransform_SetOutputType(transform, 0, output_type_copy, 0))
                         && FAILED(hr = set_matching_transform_output_type(transform, output_type_copy)) && allow_processor
                         && SUCCEEDED(hr = IMFTransform_GetOutputAvailableType(transform, 0, 0, &media_type)))
