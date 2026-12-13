@@ -1113,7 +1113,7 @@ static void register_builtins(void)
 void register_builtin_classes(void)
 {
     static pthread_once_t init_once = PTHREAD_ONCE_INIT;
-    pthread_once( &init_once, register_builtins );
+    if (NtCurrentTeb()) pthread_once( &init_once, register_builtins );
 }
 
 /***********************************************************************

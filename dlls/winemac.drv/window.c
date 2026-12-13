@@ -1499,7 +1499,7 @@ void macdrv_SetDesktopWindow(HWND hwnd)
         SERVER_END_REQ;
     }
 
-    pthread_once(&app_icon_once, set_app_icon);
+    if (!pthread_main_np()) pthread_once(&app_icon_once, set_app_icon);
 }
 
 #define WM_WINE_NOTIFY_ACTIVITY WM_USER
