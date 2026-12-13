@@ -4720,6 +4720,8 @@ static void scale_mode( DEVMODEW *mode, UINT num, UINT den )
 {
     mode->dmPelsWidth = muldiv( mode->dmPelsWidth, num, den );
     mode->dmPelsHeight = muldiv( mode->dmPelsHeight, num, den );
+    mode->dmPosition.x = muldiv( mode->dmPosition.x, num, den );
+    mode->dmPosition.y = muldiv( mode->dmPosition.y, num, den );
 }
 
 static BOOL source_get_render_settings( const struct source *source, DEVMODEW *mode, BOOL current )
