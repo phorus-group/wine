@@ -2371,7 +2371,7 @@ static void remove_remote_layer(HWND hwnd, unsigned int context_id)
  */
 void macdrv_SetDesktopWindow(HWND hwnd)
 {
-    static pthread_once_t app_icon_once = PTHREAD_ONCE_INIT;
+    static LONG app_icon_set;
     unsigned int width, height;
 
     TRACE("%p\n", hwnd);
@@ -2406,7 +2406,7 @@ void macdrv_SetDesktopWindow(HWND hwnd)
         SERVER_END_REQ;
     }
 
-    if (!pthread_main_np()) pthread_once(&app_icon_once, set_app_icon);
+    if (!pthread_main_np() && !InterlockedExchange(&app_icon_set, 1)) set_app_icon();
 }
 
 #define WM_WINE_NOTIFY_ACTIVITY WM_USER
