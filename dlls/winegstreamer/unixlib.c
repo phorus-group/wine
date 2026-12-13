@@ -26,6 +26,7 @@
 
 #include <assert.h>
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -268,7 +269,14 @@ static ULONG popcount(ULONG val)
 static void set_bundled_plugin_path(void)
 {
     static const char rel[] = "/../../gstreamer-1.0";
+#ifdef __x86_64__
+    static const char registry[] = "/Library/Caches/wine-gstreamer-x86_64.bin";
+#else
+    static const char registry[] = "/Library/Caches/wine-gstreamer-aarch64.bin";
+#endif
     char path[PATH_MAX];
+    const char *home;
+    struct stat st;
     Dl_info info;
     char *slash;
 
@@ -286,9 +294,18 @@ static void set_bundled_plugin_path(void)
         return;
     strcat(path, rel);
 
-    /* no overwrite: an explicit GST_PLUGIN_SYSTEM_PATH_1_0 stays in charge */
-    setenv("GST_PLUGIN_SYSTEM_PATH_1_0", path, 0);
-    setenv("GST_PLUGIN_SYSTEM_PATH", path, 0);
+    if (stat(path, &st) || getenv("GST_PLUGIN_SYSTEM_PATH_1_0"))
+        return;
+    setenv("GST_PLUGIN_SYSTEM_PATH_1_0", path, 1);
+    unsetenv("GST_PLUGIN_PATH_1_0");
+    unsetenv("GST_PLUGIN_PATH");
+    if ((home = getenv("HOME")) && !getenv("GST_REGISTRY_1_0") &&
+            strlen(home) + sizeof(registry) <= sizeof(path))
+    {
+        strcpy(path, home);
+        strcat(path, registry);
+        setenv("GST_REGISTRY_1_0", path, 1);
+    }
 }
 
 NTSTATUS wg_init_gstreamer(void *arg)
