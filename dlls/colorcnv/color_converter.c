@@ -194,6 +194,13 @@ static int fill_arrays_with_format(uint8_t *planes[4], int strides[4], AVBufferR
         strides[0] = -strides[0];
     }
 
+    if (IsEqualGUID(&format->guidFormat, &MFVideoFormat_YV12))
+    {
+        uint8_t *plane = planes[1];
+        planes[1] = planes[2];
+        planes[2] = plane;
+    }
+
     TRACE("buffer %p / %#Ix size %d stride %ld, planes %p,%p,%p strides %d,%d,%d\n", buffer->data, buffer->size,
             size, pitch, planes[0], planes[1], planes[2], strides[0], strides[1], strides[2]);
     return size;
