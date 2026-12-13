@@ -279,7 +279,7 @@ static int fill_arrays_with_format(uint8_t *planes[4], int strides[4], AVBufferR
     width = header->biWidth;
     height = labs(header->biHeight);
 
-    size = av_image_fill_arrays(planes, strides, buffer->data, pix_fmt, width, height, 1);
+    size = av_image_fill_arrays(planes, strides, buffer->data, pix_fmt, width, height, 4);
     TRACE("buffer %p / %#Ix size %d, planes %p,%p,%p strides %d,%d,%d\n", buffer->data, buffer->size,
             size, planes[0], planes[1], planes[2], strides[0], strides[1], strides[2]);
     if (size > buffer->size)
