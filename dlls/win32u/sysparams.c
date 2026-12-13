@@ -295,6 +295,7 @@ union sysparam_all_entry
 };
 
 UINT system_dpi;
+static UINT screen_dpi;
 static RECT work_area;
 static DWORD process_layout = ~0u;
 
@@ -1936,7 +1937,7 @@ static void add_source( const char *name, UINT state_flags, UINT dpi, void *para
         source->id = 0;
         ctx->has_primary = TRUE;
     }
-    source->dpi = dpi;
+    source->dpi = screen_dpi > system_dpi ? screen_dpi : dpi;
 
     /* Wine specific config key where source settings will be held, symlinked with the logically indexed config key */
     snprintf( source->path, sizeof(source->path), "%s\\%s\\Video\\%s\\Sources\\%s", config_keyA,
@@ -2373,7 +2374,7 @@ static UINT monitor_get_dpi( struct monitor *monitor, struct ratio *scale_x, str
     struct source *source = monitor->source;
     UINT dpi;
 
-    if (!source || !(dpi = source->dpi)) dpi = system_dpi;
+    if (!source || !(dpi = source->dpi)) dpi = screen_dpi;
     if (source && (source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP))
     {
         x.num = source->physical.dmPelsWidth;
@@ -2764,7 +2765,7 @@ static NTSTATUS default_update_display_devices( struct device_manager_ctx *ctx )
     struct source *source;
 
     add_gpu( NULL, &pci_id, NULL, ctx );
-    add_source( "Default", source_flags, system_dpi, ctx );
+    add_source( "Default", source_flags, screen_dpi, ctx );
 
     if (list_empty( &sources )) return STATUS_UNSUCCESSFUL;
     source = LIST_ENTRY( list_tail( &sources ), struct source, entry );
@@ -3278,7 +3279,7 @@ struct window_rects map_window_rects_virt_to_raw( struct window_rects rects, UIN
 
 static UINT get_monitor_dpi( HMONITOR handle, struct ratio *x, struct ratio *y )
 {
-    UINT dpi = system_dpi;
+    UINT dpi = screen_dpi;
     struct monitor *monitor;
 
     if (!lock_display_devices( FALSE )) return 0;
@@ -4477,6 +4478,9 @@ static BOOL all_detached_settings( const DEVMODEW *displays )
     return TRUE;
 }
 
+static BOOL is_render_scaled(void);
+static void scale_mode( DEVMODEW *mode, UINT num, UINT den );
+
 static BOOL get_primary_source_mode( DEVMODEW *mode )
 {
     struct source *primary;
@@ -4503,6 +4507,7 @@ static void display_mode_changed( BOOL broadcast )
         ERR( "Failed to get primary source current display settings.\n" );
         return;
     }
+    if (is_render_scaled()) scale_mode( &current_mode, system_dpi, screen_dpi );
 
     if (!broadcast)
         send_message( get_desktop_window(), WM_DISPLAYCHANGE, current_mode.dmBitsPerPel,
@@ -4590,6 +4595,54 @@ static LONG apply_display_settings( struct source *target, const DEVMODEW *devmo
     return ret;
 }
 
+static BOOL is_render_scaled(void)
+{
+    return screen_dpi > system_dpi && !NTUSER_DPI_CONTEXT_IS_MONITOR_AWARE( get_thread_dpi_awareness_context() );
+}
+
+static void scale_mode( DEVMODEW *mode, UINT num, UINT den )
+{
+    mode->dmPelsWidth = muldiv( mode->dmPelsWidth, num, den );
+    mode->dmPelsHeight = muldiv( mode->dmPelsHeight, num, den );
+}
+
+static BOOL source_get_render_settings( const struct source *source, DEVMODEW *mode, BOOL current )
+{
+    if (!is_render_scaled()) return FALSE;
+    if (!(current ? source_get_current_settings( source, mode ) : source_get_registry_settings( source, mode ))) return FALSE;
+    scale_mode( mode, system_dpi, screen_dpi );
+    return TRUE;
+}
+
+static BOOL is_above_render_size( const DEVMODEW *render, const DEVMODEW *mode )
+{
+    return ((mode->dmFields & DM_PELSWIDTH) && mode->dmPelsWidth > render->dmPelsWidth) ||
+           ((mode->dmFields & DM_PELSHEIGHT) && mode->dmPelsHeight > render->dmPelsHeight);
+}
+
+static LONG change_render_settings( struct source *source, const DEVMODEW *devmode, HWND hwnd, DWORD flags, void *lparam )
+{
+    DEVMODEW full_mode = {.dmSize = sizeof(DEVMODEW)}, render = {.dmSize = sizeof(DEVMODEW)};
+    UINT width = 0, height = 0;
+
+    if (!source_get_full_mode( source, NULL, &full_mode )) return DISP_CHANGE_BADMODE;
+    if (devmode && !source_get_render_settings( source, &render, FALSE )) return DISP_CHANGE_FAILED;
+    if (devmode && is_above_render_size( &render, devmode )) return DISP_CHANGE_BADMODE;
+    if (devmode && (devmode->dmFields & DM_PELSWIDTH)) width = devmode->dmPelsWidth;
+    if (devmode && (devmode->dmFields & DM_PELSHEIGHT)) height = devmode->dmPelsHeight;
+    if (width && height && (width != render.dmPelsWidth || height != render.dmPelsHeight))
+    {
+        full_mode.dmPelsWidth = min( full_mode.dmPelsWidth, muldiv( width, screen_dpi, system_dpi ) );
+        full_mode.dmPelsHeight = min( full_mode.dmPelsHeight, muldiv( height, screen_dpi, system_dpi ) );
+    }
+    if (flags & (CDS_TEST | CDS_NORESET)) return DISP_CHANGE_SUCCESSFUL;
+    TRACE( "%ux%u at %u dpi is %ux%u at %u dpi\n", width, height, system_dpi,
+           full_mode.dmPelsWidth, full_mode.dmPelsHeight, screen_dpi );
+    if (source_get_current_settings( source, &render ) && render.dmPelsWidth == full_mode.dmPelsWidth &&
+        render.dmPelsHeight == full_mode.dmPelsHeight) return DISP_CHANGE_SUCCESSFUL;
+    return apply_display_settings( source, &full_mode, hwnd, flags, lparam );
+}
+
 static double logical_mode_scale(void)
 {
     static int enabled = -1;
@@ -4637,6 +4690,14 @@ LONG WINAPI NtUserChangeDisplaySettings( UNICODE_STRING *devname, DEVMODEW *devm
 
     if (!(source = find_source( devname ))) return DISP_CHANGE_BADPARAM;
 
+    if (is_render_scaled())
+    {
+        ret = change_render_settings( source, devmode, hwnd, flags, lparam );
+        source_release( source );
+        if (ret) WARN( "Changing %s display settings returned %d.\n", debugstr_us(devname), ret );
+        return ret;
+    }
+
     if (is_logical_mode( source, devmode ))
     {
         TRACE( "keeping the current mode for the logical size %ux%u\n", devmode->dmPelsWidth, devmode->dmPelsHeight );
@@ -4658,6 +4719,8 @@ static BOOL source_enum_display_settings( const struct source *source, UINT inde
 {
     DEVMODEW current_mode = {.dmSize = sizeof(DEVMODEW)};
     const DEVMODEW *source_mode;
+    DEVMODEW render = {.dmSize = sizeof(DEVMODEW)};
+    BOOL scaled = source_get_render_settings( source, &render, FALSE );
     unsigned int i = index;
 
     if (!(flags & EDS_ROTATEDMODE) && !source_get_current_settings( source, &current_mode ))
@@ -4674,6 +4737,7 @@ static BOOL source_enum_display_settings( const struct source *source, UINT inde
         if (!(flags & EDS_RAWMODE) && (source_mode->dmFields & DM_DISPLAYFLAGS) &&
             (source_mode->dmDisplayFlags & WINE_DM_UNSUPPORTED))
             continue;
+        if (scaled && is_above_render_size( &render, source_mode )) continue;
         if (!i--)
         {
             memcpy( &devmode->dmFields, &source_mode->dmFields, offsetof(DEVMODEW, dmICMMethod) - FIELD_OFFSET(DEVMODEW, dmFields) );
@@ -4707,10 +4771,14 @@ BOOL WINAPI NtUserEnumDisplaySettings( UNICODE_STRING *device, DWORD index, DEVM
     devmode->dmSize = offsetof(DEVMODEW, dmICMMethod);
     devmode->dmDriverExtra = 0;
 
-    if (index == ENUM_REGISTRY_SETTINGS) ret = source_get_registry_settings( source, devmode );
+    if (index == ENUM_REGISTRY_SETTINGS)
+        ret = source_get_render_settings( source, devmode, FALSE ) || source_get_registry_settings( source, devmode );
     else if (index == ENUM_CURRENT_SETTINGS)
-        ret = source_get_logical_settings( source, devmode ) || source_get_current_settings( source, devmode );
+        ret = source_get_render_settings( source, devmode, TRUE ) || source_get_logical_settings( source, devmode ) ||
+              source_get_current_settings( source, devmode );
     else if (index == WINE_ENUM_PHYSICAL_SETTINGS) ret = FALSE;
+    else if (is_render_scaled())
+        ret = index ? source_enum_display_settings( source, index - 1, devmode, flags ) : source_get_render_settings( source, devmode, FALSE );
     else if (logical_mode_scale())
         ret = index ? source_enum_display_settings( source, index - 1, devmode, flags ) : source_get_logical_settings( source, devmode );
     else ret = source_enum_display_settings( source, index, devmode, flags );
@@ -4918,7 +4986,7 @@ MONITORINFO monitor_info_from_rect( RECT rect, UINT dpi )
 UINT monitor_dpi_from_rect( RECT rect, UINT dpi, struct ratio *scale )
 {
     struct monitor *monitor;
-    UINT ret = system_dpi;
+    UINT ret = screen_dpi;
     struct ratio x, y;
 
     if (!lock_display_devices( FALSE )) return 0;
@@ -6080,6 +6148,17 @@ static char *get_app_compat_flags( const WCHAR *appname )
     return compat_flags;
 }
 
+static UINT get_render_dpi( UINT dpi )
+{
+    const char *env = getenv( "WINE_RENDER_SCALE" );
+    UINT num, den, ret;
+
+    if (!env || sscanf( env, "%u/%u", &num, &den ) != 2 || !num || num >= den) return dpi;
+    ret = muldiv( dpi, num, den );
+    TRACE( "rendering at %u of %u dpi\n", ret, dpi );
+    return max( ret, 1 );
+}
+
 void sysparams_init(void)
 {
     WCHAR buffer[MAX_PATH+16], *p, *appname;
@@ -6137,6 +6216,8 @@ void sysparams_init(void)
         }
     }
     if (!system_dpi) system_dpi = USER_DEFAULT_SCREEN_DPI;
+    screen_dpi = system_dpi;
+    if (ntdll_get_compat_dpi_awareness() == 1) system_dpi = get_render_dpi( system_dpi );
 
     /* FIXME: what do the DpiScalingVer flags mean? */
     get_dword_entry( (union sysparam_all_entry *)&entry_DPISCALINGVER, 0, &dpi_scaling, 0 );
@@ -6191,6 +6272,7 @@ void sysparams_init(void)
         use_egl = IS_OPTION_TRUE( buffer[0] );
     if (!get_config_key( hkey, appkey, "EmulateModeset", buffer, sizeof(buffer) ))
         emulate_modeset = IS_OPTION_TRUE( buffer[0] );
+    if (screen_dpi > system_dpi) emulate_modeset = TRUE;
 
 #undef IS_OPTION_TRUE
 
