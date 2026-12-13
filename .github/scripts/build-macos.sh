@@ -29,7 +29,7 @@ case "$ARCH" in
     exit 1
     ;;
 esac
-options+=(--without-x --without-wayland --without-ffmpeg --disable-tests --with-vulkan)
+options+=(--without-x --without-wayland --without-ffmpeg --with-gstreamer --disable-tests --with-vulkan)
 read -r -a extra <<< "${WINE_CONFIGURE_EXTRA:-}"
 
 hostlibs="$TOOLCHAIN/hostlibs"
