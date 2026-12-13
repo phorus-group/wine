@@ -996,7 +996,9 @@ static HRESULT WINAPI transform_ProcessOutput(IMFTransform *iface, DWORD flags, 
     if (count != 1)
         return E_INVALIDARG;
 
-    if (FAILED(hr = IMFSample_ConvertToContiguousBuffer(output->pSample, &buffer)))
+    if ((hr = IMFSample_ConvertToContiguousBuffer(output->pSample, &buffer)) == E_NOTIMPL)
+        hr = IMFSample_GetBufferByIndex(output->pSample, 0, &buffer);
+    if (FAILED(hr))
         return hr;
     if (SUCCEEDED(hr = MFCreateLegacyMediaBufferOnMFMediaBuffer(output->pSample, buffer, 0,
             &dmo_output.pBuffer)))

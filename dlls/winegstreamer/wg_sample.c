@@ -109,7 +109,9 @@ HRESULT wg_sample_create_mf(IMFSample *mf_sample, struct wg_sample **out)
 
     if (!(sample = calloc(1, sizeof(*sample))))
         return E_OUTOFMEMORY;
-    if (FAILED(hr = IMFSample_ConvertToContiguousBuffer(mf_sample, &sample->u.mf.buffer)))
+    if ((hr = IMFSample_ConvertToContiguousBuffer(mf_sample, &sample->u.mf.buffer)) == E_NOTIMPL)
+        hr = IMFSample_GetBufferByIndex(mf_sample, 0, &sample->u.mf.buffer);
+    if (FAILED(hr))
         goto fail;
     if (SUCCEEDED(IMFMediaBuffer_QueryInterface(sample->u.mf.buffer, &IID_IMF2DBuffer2, (void **)&buffer2d)))
     {
