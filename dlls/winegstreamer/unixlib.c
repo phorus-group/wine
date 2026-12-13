@@ -299,6 +299,7 @@ static void set_bundled_plugin_path(void)
     setenv("GST_PLUGIN_SYSTEM_PATH_1_0", path, 1);
     unsetenv("GST_PLUGIN_PATH_1_0");
     unsetenv("GST_PLUGIN_PATH");
+    setenv("GST_PLUGIN_FEATURE_RANK", "avdec_mjpeg:300", 0);
     if ((home = getenv("HOME")) && !getenv("GST_REGISTRY_1_0") &&
             strlen(home) + sizeof(registry) <= sizeof(path))
     {
