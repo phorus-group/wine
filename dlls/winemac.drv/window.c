@@ -1931,6 +1931,19 @@ BOOL macdrv_GetWindowStyleMasks(HWND hwnd, UINT style, UINT ex_style, UINT *styl
 }
 
 
+static bool get_fullscreen_content_rect(const struct window_rects *rects, RECT *rect)
+{
+    if (EqualRect(&rects->window, &rects->visible)) return false;
+    if (rects->window.left < rects->visible.left || rects->window.top < rects->visible.top ||
+        rects->window.right > rects->visible.right || rects->window.bottom > rects->visible.bottom)
+        return false;
+
+    *rect = rects->window;
+    OffsetRect(rect, -rects->visible.left, -rects->visible.top);
+    return true;
+}
+
+
 /***********************************************************************
  *              WindowPosChanged   (MACDRV.@)
  */
@@ -1947,6 +1960,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
     struct macdrv_win_data *data;
     unsigned int new_style = NtUserGetWindowLongW(hwnd, GWL_STYLE);
     struct window_rects old_rects;
+    RECT content;
 
     if (!(data = get_win_data(hwnd))) return;
 
@@ -1954,6 +1968,8 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
 
     old_rects = data->rects;
     data->rects = *new_rects;
+    if (!get_fullscreen_content_rect(new_rects, &content)) SetRectEmpty(&content);
+    if (surface) macdrv_surface_set_offset(surface, content.left, content.top);
 
     TRACE("win %p/%p new_rects %s style %08x flags %08x surface %p\n", hwnd, data->cocoa_window,
           debugstr_window_rects(new_rects), new_style, swp_flags, surface);
@@ -1993,7 +2009,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
 
     if (fullscreen || fullscreen != data->fullscreen)
     {
-        CGRect rect = (fullscreen && !EqualRect(&data->rects.window, &data->rects.visible)) ? cgrect_from_rect(data->rects.window) : CGRectZero;
+        CGRect rect = (fullscreen && !IsRectEmpty(&content)) ? cgrect_from_rect(content) : CGRectZero;
         macdrv_set_window_mask(data->cocoa_window, rect);
         data->fullscreen = fullscreen;
     }

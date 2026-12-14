@@ -249,6 +249,7 @@ static inline BOOL stage_manager_enabled(void)
 {
     CGRect surfaceRect;
     IOSurface* _ioSurface;
+    CALayer* offsetImageLayer;
     BOOL _hasShape;
 
     NSMutableArray* glContexts;
@@ -393,6 +394,7 @@ static inline BOOL stage_manager_enabled(void)
         [pendingGlContexts release];
         [_caLayerHosts release];
         [_ioSurface release];
+        [offsetImageLayer release];
         [super dealloc];
     }
 
@@ -417,8 +419,40 @@ static inline BOOL stage_manager_enabled(void)
         if (window.closing)
             return;
 
-        layer.position = surfaceRect.origin;
-        layer.contents = _ioSurface;
+        if (CGPointEqualToPoint(surfaceRect.origin, CGPointZero))
+        {
+            [offsetImageLayer removeFromSuperlayer];
+            [offsetImageLayer release];
+            offsetImageLayer = nil;
+            layer.contents = _ioSurface;
+        }
+        else
+        {
+            CGSize size = CGSizeMake(_ioSurface.width / layer.contentsScale,
+                                     _ioSurface.height / layer.contentsScale);
+            CGPoint origin = surfaceRect.origin;
+
+            if (!layer.geometryFlipped)
+                origin.y = NSHeight(layer.bounds) - origin.y - size.height;
+
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            if (!offsetImageLayer)
+            {
+                offsetImageLayer = [[CALayer alloc] init];
+                offsetImageLayer.anchorPoint = CGPointZero;
+                offsetImageLayer.zPosition = -1;
+                [layer insertSublayer:offsetImageLayer atIndex:0];
+            }
+            offsetImageLayer.contentsScale = layer.contentsScale;
+            offsetImageLayer.minificationFilter = layer.minificationFilter;
+            offsetImageLayer.magnificationFilter = layer.magnificationFilter;
+            offsetImageLayer.frame = CGRectMake(origin.x, origin.y, size.width, size.height);
+            offsetImageLayer.contents = _ioSurface;
+            layer.contents = nil;
+            [CATransaction commit];
+        }
+        layer.position = CGPointZero;
         [window windowDidDrawContent];
 
         // If the window may be transparent, then we have to invalidate the
@@ -2576,6 +2610,16 @@ static inline BOOL stage_manager_enabled(void)
         ignore_windowResize = TRUE;
         [self setFrameAndWineFrame:frame];
         ignore_windowResize = FALSE;
+
+        if (self.contentViewMaskLayer)
+        {
+            CGRect rect = contentViewMaskRect;
+            rect.origin.x *= scale;
+            rect.origin.y *= scale;
+            rect.size.width *= scale;
+            rect.size.height *= scale;
+            [self setMask:rect];
+        }
     }
 
     - (void) setMask:(CGRect)rect
@@ -2589,34 +2633,23 @@ static inline BOOL stage_manager_enabled(void)
             self.contentViewMaskLayer = nil;
         }
 
+        contentViewMaskRect = rect;
         if (CGRectIsEmpty(rect))
             return;
 
         CAShapeLayer *shapeLayer = [CAShapeLayer layer];
+        shapeLayer.zPosition = -0.5;
         shapeLayer.bounds = self.contentView.layer.bounds;
         shapeLayer.position = self.contentView.layer.position;
         shapeLayer.geometryFlipped = self.contentView.layer.geometryFlipped;
         shapeLayer.anchorPoint = self.contentView.layer.anchorPoint;
         shapeLayer.fillColor = CGColorGetConstantColor(kCGColorBlack);
+        shapeLayer.fillRule = kCAFillRuleEvenOdd;
 
         CGMutablePathRef path = CGPathCreateMutable();
-        /* left/right */
-        if (rect.origin.x > 0.0)
-            CGPathAddRect(path, NULL, CGRectMake(0, 0, rect.origin.x, shapeLayer.bounds.size.height));
-        if (rect.origin.x + rect.size.width < shapeLayer.bounds.size.width)
-            CGPathAddRect(path, NULL, CGRectMake(rect.origin.x + rect.size.width,
-                                                 0,
-                                                 shapeLayer.bounds.size.width - (rect.origin.x + rect.size.width),
-                                                 shapeLayer.bounds.size.height));
-
-        /* top/bottom */
-        if (rect.origin.y > 0.0)
-            CGPathAddRect(path, NULL, CGRectMake(0, 0, shapeLayer.bounds.size.width, rect.origin.y));
-        if (rect.origin.y + rect.size.height < shapeLayer.bounds.size.height)
-            CGPathAddRect(path, NULL, CGRectMake(0,
-                                                 rect.origin.y + rect.size.height,
-                                                 shapeLayer.bounds.size.width,
-                                                 shapeLayer.bounds.size.height - (rect.origin.y + rect.size.height)));
+        CGPathAddRect(path, NULL, CGRectInset(CGRectUnion(shapeLayer.bounds, rect),
+                                              -NSWidth(shapeLayer.bounds), -NSHeight(shapeLayer.bounds)));
+        CGPathAddRect(path, NULL, rect);
 
         shapeLayer.path = path;
         CGPathRelease(path);
@@ -3442,7 +3475,7 @@ void macdrv_set_window_mask(WineWindow *window, CGRect rect)
 @autoreleasepool
 {
     OnMainThread(^{
-        [window setMask:rect];
+        [window setMask:cgrect_mac_from_win(rect)];
     });
 }
 }
