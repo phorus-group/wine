@@ -2221,8 +2221,9 @@ static LRESULT handle_internal_message( HWND hwnd, UINT msg, WPARAM wparam, LPAR
     }
     case WM_WINE_CLIPCURSOR:
         /* non-hardware message, posted on display mode change to trigger fullscreen
-           clipping or to the desktop window to forcefully release the cursor grabs */
-        if (wparam & SET_CURSOR_FSCLIP) return clip_fullscreen_window( hwnd, FALSE );
+           clipping or to the desktop window to forcefully release the cursor grabs;
+           lparam is set on a display mode change */
+        if (wparam & SET_CURSOR_FSCLIP) return clip_fullscreen_window( hwnd, FALSE, lparam );
         return process_wine_clipcursor( hwnd, wparam, lparam );
     case WM_WINE_SETCURSOR:
         FIXME( "Unexpected non-hardware WM_WINE_SETCURSOR message\n" );
@@ -2892,7 +2893,6 @@ static BOOL process_hardware_message( MSG *msg, UINT hw_id, const struct hardwar
 {
     struct user_thread_info *thread_info = get_user_thread_info();
     INPUT_MESSAGE_SOURCE prev_source;
-    RECT rect = {msg->pt.x, msg->pt.y, msg->pt.x, msg->pt.y};
     UINT context;
     BOOL ret = FALSE;
 
@@ -2903,9 +2903,7 @@ static BOOL process_hardware_message( MSG *msg, UINT hw_id, const struct hardwar
 
     /* hardware messages are always in raw physical coords */
     context = set_thread_dpi_awareness_context( NTUSER_DPI_PER_MONITOR_AWARE );
-    rect = map_rect_raw_to_virt( rect, get_thread_dpi() );
-    msg->pt.x = rect.left;
-    msg->pt.y = rect.top;
+    msg->pt = map_point_raw_to_virt( msg->pt, get_thread_dpi() );
 
     if (msg->message == WM_INPUT || msg->message == WM_INPUT_DEVICE_CHANGE)
         ret = process_rawinput_message( msg, hw_id, msg_data );
@@ -3135,12 +3133,9 @@ static int peek_message( MSG *msg, const struct peek_message_filter *filter )
             }
             else if (info.msg.message == WH_MOUSE_LL && size >= sizeof(msg_data->hardware))
             {
-                RECT rect = {info.msg.pt.x, info.msg.pt.y, info.msg.pt.x, info.msg.pt.y};
                 MSLLHOOKSTRUCT hook;
 
-                rect = map_rect_raw_to_virt( rect, 0 );
-                info.msg.pt.x = rect.left;
-                info.msg.pt.y = rect.top;
+                info.msg.pt = map_point_raw_to_virt( info.msg.pt, 0 );
 
                 hook.pt          = info.msg.pt;
                 hook.mouseData   = info.msg.lParam;
@@ -3961,7 +3956,7 @@ NTSTATUS server_send_hardware_message( HWND hwnd, UINT flags, const INPUT *input
     info.params   = NULL;
 
     if (input->type == INPUT_MOUSE && (input->mi.dwFlags & (MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_RIGHTDOWN)))
-        clip_fullscreen_window( hwnd, FALSE );
+        clip_fullscreen_window( hwnd, FALSE, FALSE );
 
     SERVER_START_REQ( send_hardware_message )
     {

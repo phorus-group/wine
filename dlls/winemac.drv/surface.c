@@ -48,6 +48,8 @@ struct macdrv_window_surface
     IOSurfaceRef            front_buffer;
     IOSurfaceRef            back_buffer;
     vImage_Buffer           shape_mask;
+    LONG                    offset_x;
+    LONG                    offset_y;
 };
 
 static struct macdrv_window_surface *get_mac_surface(struct window_surface *surface);
@@ -124,6 +126,7 @@ static BOOL macdrv_surface_flush(struct window_surface *window_surface, const RE
 {
     struct macdrv_window_surface *surface = get_mac_surface(window_surface);
     IOSurfaceRef io_surface = surface->back_buffer;
+    RECT surface_rect = *rect, dirty_rect = *dirty;
     bool use_alpha = !!window_surface->alpha_mask;
     vImage_Buffer src = {
         .data = (void *)color_bits,
@@ -168,7 +171,9 @@ static BOOL macdrv_surface_flush(struct window_surface *window_surface, const RE
 
     surface->back_buffer = surface->front_buffer;
     surface->front_buffer = io_surface;
-    macdrv_window_set_io_surface(surface->window, io_surface, cgrect_from_rect(*rect), cgrect_from_rect(*dirty));
+    OffsetRect(&surface_rect, ReadNoFence(&surface->offset_x), ReadNoFence(&surface->offset_y));
+    OffsetRect(&dirty_rect, surface_rect.left, surface_rect.top);
+    macdrv_window_set_io_surface(surface->window, io_surface, cgrect_from_rect(surface_rect), cgrect_from_rect(dirty_rect));
 
     if (shape_changed) macdrv_window_shape_changed(surface->window, !!shape_bits);
 
@@ -207,6 +212,15 @@ static struct macdrv_window_surface *get_mac_surface(struct window_surface *surf
 {
     if (!surface || surface->funcs != &macdrv_surface_funcs) return NULL;
     return (struct macdrv_window_surface *)surface;
+}
+
+void macdrv_surface_set_offset(struct window_surface *window_surface, int x, int y)
+{
+    struct macdrv_window_surface *surface = get_mac_surface(window_surface);
+
+    if (!surface) return;
+    WriteNoFence(&surface->offset_x, x);
+    WriteNoFence(&surface->offset_y, y);
 }
 
 /***********************************************************************

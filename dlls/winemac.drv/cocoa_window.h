@@ -79,6 +79,7 @@
     BOOL fakingClose;
 
     CAShapeLayer* contentViewMaskLayer;
+    CGRect contentViewMaskRect;
 }
 
 @property (retain, readonly, nonatomic) WineEventQueue* queue;

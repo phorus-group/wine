@@ -34,6 +34,7 @@
 #include <libavutil/avutil.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 
 #include "wine/debug.h"
@@ -168,6 +169,26 @@ static void video_frame_init_from_format(AVFrame *frame, const MFVIDEOFORMAT *fo
     frame->chroma_location = AVCHROMA_LOC_UNSPECIFIED;
 }
 
+static int fill_arrays_padded(uint8_t *planes[4], int strides[4], AVBufferRef *buffer,
+        enum AVPixelFormat pix_fmt, UINT width, UINT height)
+{
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(pix_fmt);
+    UINT padded_height = height;
+    int size, padded;
+
+    if (!desc)
+        return -1;
+    if (desc->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL))
+        return av_image_fill_arrays(planes, strides, buffer->data, pix_fmt, width, height, 4);
+    if (desc->log2_chroma_h)
+        padded_height = (height + 1) & ~1;
+    padded = av_image_get_buffer_size(pix_fmt, width, padded_height, 4);
+    size = av_image_fill_arrays(planes, strides, buffer->data, pix_fmt, width, height, 1);
+    if (size != padded && buffer->size == padded)
+        size = av_image_fill_arrays(planes, strides, buffer->data, pix_fmt, width, padded_height, 4);
+    return size;
+}
+
 static int fill_arrays_with_format(uint8_t *planes[4], int strides[4], AVBufferRef *buffer,
         const MFVIDEOFORMAT *format, LONG pitch)
 {
@@ -175,7 +196,7 @@ static int fill_arrays_with_format(uint8_t *planes[4], int strides[4], AVBufferR
     UINT width = format->videoInfo.dwWidth, height = format->videoInfo.dwHeight;
     int size;
 
-    size = av_image_fill_arrays(planes, strides, buffer->data, pix_fmt, width, height, 1);
+    size = fill_arrays_padded(planes, strides, buffer, pix_fmt, width, height);
     TRACE("buffer %p / %#Ix size %d pitch %ld, planes %p,%p,%p strides %d,%d,%d\n", buffer->data, buffer->size,
             size, pitch, planes[0], planes[1], planes[2], strides[0], strides[1], strides[2]);
     if (size > buffer->size)
@@ -201,6 +222,13 @@ static int fill_arrays_with_format(uint8_t *planes[4], int strides[4], AVBufferR
     {
         planes[0] = planes[0] + strides[0] * (format->videoInfo.dwHeight - 1);
         strides[0] = -strides[0];
+    }
+
+    if (IsEqualGUID(&format->guidFormat, &MFVideoFormat_YV12))
+    {
+        uint8_t *plane = planes[1];
+        planes[1] = planes[2];
+        planes[2] = plane;
     }
 
     TRACE("buffer %p / %#Ix size %d stride %ld, planes %p,%p,%p strides %d,%d,%d\n", buffer->data, buffer->size,
@@ -1128,7 +1156,9 @@ static HRESULT WINAPI video_processor_ProcessOutput(IMFTransform *iface, DWORD f
         IMFSample_AddRef(output_sample);
     }
 
-    if (FAILED(hr = IMFSample_ConvertToContiguousBuffer(output_sample, &buffer)))
+    if ((hr = IMFSample_ConvertToContiguousBuffer(output_sample, &buffer)) == E_NOTIMPL)
+        hr = IMFSample_GetBufferByIndex(output_sample, 0, &buffer);
+    if (FAILED(hr))
         goto done;
     if (SUCCEEDED(hr = MFCreateLegacyMediaBufferOnMFMediaBuffer(output_sample, buffer, 0,
                           &dmo_output.pBuffer)))

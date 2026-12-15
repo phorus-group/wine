@@ -818,28 +818,6 @@ void activate_on_following_focus(void)
 /***********************************************************************
  *              set_app_icon
  */
-/* The icon belongs to one executable, so a launcher that starts other programs
- * does not hand them its own.  Unset, it applies to everything.
- */
-static BOOL running_image_is(const char *exe_name)
-{
-    const WCHAR *appname = RtlGetCurrentPeb()->ProcessParameters->ImagePathName.Buffer;
-    const WCHAR *p;
-
-    if ((p = wcsrchr(appname, '/'))) appname = p + 1;
-    if ((p = wcsrchr(appname, '\\'))) appname = p + 1;
-
-    for (; *appname && *exe_name; appname++, exe_name++)
-    {
-        WCHAR left = *appname, right = (unsigned char)*exe_name;
-
-        if (left >= 'A' && left <= 'Z') left += 'a' - 'A';
-        if (right >= 'A' && right <= 'Z') right += 'a' - 'A';
-        if (left != right) return FALSE;
-    }
-    return !*appname && !*exe_name;
-}
-
 static void set_app_icon(void)
 {
     CFArrayRef images = create_app_icon_images();
@@ -858,10 +836,12 @@ static void set_app_icon(void)
     }
 
     /* A host that composes its own icon for the application names it here, and
-     * it is preferred over the exe's resource. */
+     * it is preferred over the exe's resource.  The icon belongs to one executable,
+     * so a launcher that starts other programs does not hand them its own.  Unset,
+     * it applies to everything. */
     owner = getenv("WINE_APP_IDENTITY_EXE");
     if ((icon_path = getenv("WINE_APP_ICON_PATH")) && icon_path[0] == '/' &&
-        (!owner || !owner[0] || running_image_is(owner)))
+        (!owner || !owner[0] || macdrv_running_image_is(owner)))
     {
         TRACE("application icon from %s\n", debugstr_a(icon_path));
         icon_url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)icon_path,
@@ -1484,7 +1464,7 @@ bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_surface 
  */
 void macdrv_SetDesktopWindow(HWND hwnd)
 {
-    static pthread_once_t app_icon_once = PTHREAD_ONCE_INIT;
+    static LONG app_icon_set;
     unsigned int width, height;
 
     TRACE("%p\n", hwnd);
@@ -1519,7 +1499,7 @@ void macdrv_SetDesktopWindow(HWND hwnd)
         SERVER_END_REQ;
     }
 
-    pthread_once(&app_icon_once, set_app_icon);
+    if (!pthread_main_np() && !InterlockedExchange(&app_icon_set, 1)) set_app_icon();
 }
 
 #define WM_WINE_NOTIFY_ACTIVITY WM_USER
@@ -1951,6 +1931,19 @@ BOOL macdrv_GetWindowStyleMasks(HWND hwnd, UINT style, UINT ex_style, UINT *styl
 }
 
 
+static bool get_fullscreen_content_rect(const struct window_rects *rects, RECT *rect)
+{
+    if (EqualRect(&rects->window, &rects->visible)) return false;
+    if (rects->window.left < rects->visible.left || rects->window.top < rects->visible.top ||
+        rects->window.right > rects->visible.right || rects->window.bottom > rects->visible.bottom)
+        return false;
+
+    *rect = rects->window;
+    OffsetRect(rect, -rects->visible.left, -rects->visible.top);
+    return true;
+}
+
+
 /***********************************************************************
  *              WindowPosChanged   (MACDRV.@)
  */
@@ -1967,6 +1960,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
     struct macdrv_win_data *data;
     unsigned int new_style = NtUserGetWindowLongW(hwnd, GWL_STYLE);
     struct window_rects old_rects;
+    RECT content;
 
     if (!(data = get_win_data(hwnd))) return;
 
@@ -1974,6 +1968,8 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
 
     old_rects = data->rects;
     data->rects = *new_rects;
+    if (!get_fullscreen_content_rect(new_rects, &content)) SetRectEmpty(&content);
+    if (surface) macdrv_surface_set_offset(surface, content.left, content.top);
 
     TRACE("win %p/%p new_rects %s style %08x flags %08x surface %p\n", hwnd, data->cocoa_window,
           debugstr_window_rects(new_rects), new_style, swp_flags, surface);
@@ -2013,7 +2009,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
 
     if (fullscreen || fullscreen != data->fullscreen)
     {
-        CGRect rect = (fullscreen && !EqualRect(&data->rects.window, &data->rects.visible)) ? cgrect_from_rect(data->rects.window) : CGRectZero;
+        CGRect rect = (fullscreen && !IsRectEmpty(&content)) ? cgrect_from_rect(content) : CGRectZero;
         macdrv_set_window_mask(data->cocoa_window, rect);
         data->fullscreen = fullscreen;
     }

@@ -341,8 +341,16 @@ static RECT get_client_surface_rects( HWND toplevel, HWND hwnd, RECT *monitor_re
     get_window_rects( toplevel, COORDS_PARENT, &rects, dpi );
     monitor_rects = map_window_rects_virt_to_raw( rects, dpi );
 
-    if (get_present_rect( hwnd, &rect, dpi )) OffsetRect( &rect, -rects.client.left, -rects.client.top );
-    else if (get_client_rect( hwnd, &rect, dpi )) map_window_points( hwnd, toplevel, (POINT *)&rect, 2, dpi );
+    if (get_present_rect( hwnd, &rect, dpi ))
+    {
+        /* map the present rect's edges as the window's, which the driver gets: scaling its size
+         * instead can round it a pixel off the window's mapped edges, past them or short of them */
+        *monitor_rect = map_rect_virt_to_raw( rect, dpi );
+        OffsetRect( monitor_rect, -monitor_rects.visible.left, -monitor_rects.visible.top );
+        OffsetRect( &rect, -rects.visible.left, -rects.visible.top );
+        return rect;
+    }
+    if (get_client_rect( hwnd, &rect, dpi )) map_window_points( hwnd, toplevel, (POINT *)&rect, 2, dpi );
 
     *monitor_rect = map_dpi_rect( rect, dpi * scale.den, scale.num );
 

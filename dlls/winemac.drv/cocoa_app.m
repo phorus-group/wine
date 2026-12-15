@@ -398,26 +398,13 @@ static void ApplyHostDisplayName(void)
             NSMenuItem* item;
 
             /* CW HACK 24141: Prevent dock icon creation for certain apps. */
+            if (macdrv_running_image_is("GOG Galaxy Notifications Renderer.exe"))
             {
-                static NSArray *blacklistedProcesses;
-                static dispatch_once_t onceToken;
-                NSString *exeName;
+                /* Try to honor the activation request regardless. */
+                if (activateIfTransformed)
+                    [self tryToActivateIgnoringOtherApps:YES];
 
-                dispatch_once(&onceToken, ^{
-                    blacklistedProcesses = [@[
-                        @"GOG Galaxy Notifications Renderer.exe",  /* Hack 24141 */
-                    ] retain];
-                });
-
-                exeName = [NSRunningApplication currentApplication].executableURL.lastPathComponent;
-                if ([blacklistedProcesses containsObject:exeName])
-                {
-                    /* Try to honor the activation request regardless. */
-                    if (activateIfTransformed)
-                        [self tryToActivateIgnoringOtherApps:YES];
-
-                    return;
-                }
+                return;
             }
 
             if ([self runningSiblingWithPolicy:NSApplicationActivationPolicyRegular onScreen:NO])
@@ -2291,7 +2278,7 @@ static void ApplyHostDisplayName(void)
     /* CW Hack 22310, 24199 */
     - (void) handleExternalQuitRequest:(NSNotification *)notification
     {
-        NSString *targetAUMID, *targetExeName, *ourExeName;
+        NSString *targetAUMID, *targetExeName;
         pid_t sourcePID;
         NSProcessInfo *ourProcess;
         NSString *ourConfigDir, *otherConfigDir, *ourPrefix, *otherPrefix;
@@ -2307,8 +2294,7 @@ static void ApplyHostDisplayName(void)
             return;
 
         targetExeName = notification.userInfo[WineExternalQuitNotificationExeNameKey];
-        ourExeName = [NSRunningApplication currentApplication].executableURL.lastPathComponent;;
-        if (targetExeName.length && ![ourExeName isEqualToString:targetExeName])
+        if (targetExeName.length && !macdrv_running_image_is([targetExeName UTF8String]))
             return;
 
         // AUMID or EXE name matches. Make sure it's from the same prefix.
@@ -2339,7 +2325,7 @@ static void ApplyHostDisplayName(void)
         static dispatch_once_t onceToken;
         NSDictionary *userInfo;
         NSProcessInfo *process;
-        NSString *wineConfigDir, *winePrefix, *ourExeName, *targetExeName = @"";
+        NSString *wineConfigDir, *winePrefix, *targetExeName = @"";
 
         /* temporarily only enabling this in certain apps that really need it */
         dispatch_once(&onceToken, ^{
@@ -2349,8 +2335,7 @@ static void ApplyHostDisplayName(void)
             ] retain];
         });
 
-        ourExeName = [NSRunningApplication currentApplication].executableURL.lastPathComponent;
-        if ([ourExeName isEqualToString:@"EpicGamesLauncher.exe"])
+        if (macdrv_running_image_is("EpicGamesLauncher.exe"))
         {
             /* CW Hack 24199: Quitting the Epic launcher should also quit the
                web helpers. */
@@ -2923,7 +2908,31 @@ int macdrv_clip_cursor(CGRect r)
         CGRect rect = r;
 
         if (!CGRectIsInfinite(rect))
+        {
+            CGFloat left, top, right, bottom;
+
             rect = cgrect_mac_from_win(rect);
+
+            /* In retina mode an odd pixel edge becomes a half-point edge, and a
+               confinement rect takes effect rounded outward to whole points,
+               which lets the cursor one pixel past the clip.  Round it inward,
+               keeping at least the point around its centre. */
+            left = ceil(CGRectGetMinX(rect));
+            top = ceil(CGRectGetMinY(rect));
+            right = floor(CGRectGetMaxX(rect));
+            bottom = floor(CGRectGetMaxY(rect));
+            if (right <= left)
+            {
+                left = floor(CGRectGetMidX(rect));
+                right = left + 1;
+            }
+            if (bottom <= top)
+            {
+                top = floor(CGRectGetMidY(rect));
+                bottom = top + 1;
+            }
+            rect = CGRectMake(left, top, right - left, bottom - top);
+        }
 
         if (!CGRectIsInfinite(rect))
         {

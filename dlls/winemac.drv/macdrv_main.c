@@ -61,6 +61,7 @@ pthread_key_t macdrv_thread_data_key = 0;
 UINT64 app_icon_callback = 0;
 WCHAR app_display_name[128];
 UINT64 app_quit_request_callback = 0;
+static WCHAR app_image_name[MAX_PATH];
 UINT64 regcreateopenkeyexa_callback = 0;
 UINT64 regqueryvalueexa_callback = 0;
 UINT64 regsetvalueexa_callback = 0;
@@ -428,6 +429,32 @@ static void load_strings(struct localized_string *str)
 }
 
 
+static void init_app_image_name(void)
+{
+    const WCHAR *name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
+    const WCHAR *p;
+
+    if (!name) return;
+    if ((p = wcsrchr(name, '\\'))) name = p + 1;
+    if ((p = wcsrchr(name, '/'))) name = p + 1;
+    if (wcslen(name) < ARRAY_SIZE(app_image_name)) wcscpy(app_image_name, name);
+}
+
+bool macdrv_running_image_is(const char *exe_name)
+{
+    const WCHAR *name = app_image_name;
+
+    for (; *name && *exe_name; name++, exe_name++)
+    {
+        WCHAR left = *name, right = (unsigned char)*exe_name;
+
+        if (left >= 'A' && left <= 'Z') left += 'a' - 'A';
+        if (right >= 'A' && right <= 'Z') right += 'a' - 'A';
+        if (left != right) return false;
+    }
+    return !*name && !*exe_name;
+}
+
 /***********************************************************************
  *              macdrv_init
  */
@@ -444,6 +471,7 @@ static NTSTATUS macdrv_init(void *arg)
     regsetvalueexa_callback = params->regsetvalueexa_callback;
     memcpy(app_display_name, params->app_name, sizeof(app_display_name));
     app_display_name[ARRAY_SIZE(app_display_name) - 1] = 0;
+    init_app_image_name();
 
     status = SessionGetInfo(callerSecuritySession, NULL, &attributes);
     if (status != noErr || !(attributes & sessionHasGraphicAccess))

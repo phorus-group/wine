@@ -224,6 +224,7 @@ extern void macdrv_set_application_icon(CFArrayRef images, CFURLRef url /* Cross
 extern void macdrv_set_application_name(CFStringRef name);
 extern void macdrv_quit_reply(int reply);
 extern bool macdrv_using_input_method(void);
+extern bool macdrv_running_image_is(const char *exe_name);
 extern void macdrv_set_mouse_capture_window(WineWindow *window);
 extern void macdrv_set_cocoa_retina_mode(bool new_mode);
 
