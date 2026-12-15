@@ -69,7 +69,15 @@ jobs:
             if grep -qx "wine-$TAG-$arch.tar.xz" < <(jq -r '.assets[].name' "$RUNNER_TEMP/release.json"); then
               continue
             fi
-            commit="$(jq -r --arg arch "$arch" '.[$arch].commit // empty' .github/build-inputs.json)"
+            branch="$(jq -r --arg arch "$arch" '.[$arch].branch // empty' .github/build-inputs.json)"
+            commit=""
+            if [ -n "$branch" ]; then
+              commit="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/heads/$branch" | cut -f1)"
+              if [ -z "$commit" ]; then
+                echo "::error::.github/build-inputs.json names the branch '$branch' for $arch, which does not exist"
+                exit 1
+              fi
+            fi
             builds="$(jq -c --arg arch "$arch" --arg runner "$runner" --arg commit "$commit" \
               '. + [{arch: $arch, "runs-on": $runner, commit: $commit}]' <<< "$builds")"
           done

@@ -6,7 +6,7 @@
     }
   },
   "arm64": {
-    "commit": "62b8ecfff1d38a06de7704f20c83fc5405283cd1",
+    "branch": "arm64",
     "toolchain": {
       "url": "https://github.com/phorus-group/wine-macos-toolchain/releases/download/v2026.12.3-bcac4a7/toolchain-arm64.json",
       "sha256": "8743009ccbaaa543a267580209af1282a5ebd7d0aa224d8be93ded6ec60daab8"
